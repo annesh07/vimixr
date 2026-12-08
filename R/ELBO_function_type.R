@@ -38,8 +38,8 @@ elbo_fixed_diagonal <- function(X, inverts, params){
   e32 <- Rfast::eachrow(P, -0.5 * quadratic_form_diag(L21, inv_C0),
                               oper = "*")
   e33 <- Rfast::eachrow(P, -0.5 * sum(diag(inv_C0))/L2, oper = "*")
-  e3 <- sum(P * (-0.5 * D * log(2 * pi) + 0.5 * determinant(inv_C0, logarithm=TRUE)$modulus))
-  + sum(e30) + sum(e31) + sum(e32) + sum(e33)
+  e3 <- sum(P * (-0.5 * D * log(2 * pi) + 0.5 * determinant(inv_C0, logarithm=TRUE)$modulus)) +
+        sum(e30) + sum(e31) + sum(e32) + sum(e33)
 
   #the variational distribution
   e4 <- sum(D * log(L2)/2) - 0.5 * D * T0 * (log(2 * pi) + 1)
@@ -77,8 +77,8 @@ elbo_varied_diagonal <- function(X, inverts, params){
   e31 <- P*(G1/G2)*mat_mult(X, t(L21)) #alt for Rfast::Tcrossprod(X, L21)
   e32 <- Rfast::eachrow(P, -0.5*(G1/G2)*Rfast::rowsums(L21^2), oper = "*")
   e33 <- Rfast::eachrow(P, -0.5*(G1/G2)*D/L2, oper = "*")
-  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*D*(digamma(G1) - log(G2))))
-  + sum(e30) + sum(e31) + sum(e32) + sum(e33)
+  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*D*(digamma(G1) - log(G2)))) + 
+        sum(e30) + sum(e31) + sum(e32) + sum(e33)
 
   #the sigma^2
   e4 <- b1*log(b2) - lgamma(b1) + (b1 - 1)*(digamma(G1) - log(G2)) - b2*G1/G2
@@ -174,24 +174,24 @@ elbo_varied_IW_full <- function(X, inverts, params){
   e34 <- Rfast::eachrow(P, e33, oper = "*")
   e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
                                          D*log(2) +
-                                         determinant(V, logarithm = TRUE)$modulus)))
-  + sum(e30) + sum(e31) + sum(e32) + sum(e34)
+                                         determinant(V, logarithm = TRUE)$modulus))) +
+   sum(e30) + sum(e31) + sum(e32) + sum(e34)
 
   #the C0
   e4 <- -0.5*nu0*D*log(2) - 0.25*D*(D-1)*log(pi) -
     sum(lgamma(0.5*(nu0 + 1 - c(1:D)))) +
-    0.5*nu0*determinant(inv_V0, logarithm = TRUE)$modulus -
+    0.5*nu0*determinant(inv_V0, logarithm = TRUE)$modulus +
     0.5*(nu0 + D + 1)*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
                          D*log(2) + determinant(V, logarithm = TRUE)$modulus) -
     0.5*sum(t(inv_V0) * inv_C0)
 
   #the variationa distributions
   e52 <- sum(apply(L2, 3,
-                   function(x){-0.5*determinant(x, logarithm = TRUE)$modulus}))
-  - 0.5*D*T0*(log(2*pi)+1)
+                   function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})) -
+   0.5*D*T0*(log(2*pi)+1)
   e53 <- -0.5*nu*D*log(2) - 0.25*D*(D-1)*log(pi) -
     sum(lgamma(0.5*(nu + 1 - c(1:D)))) -
-    0.5*nu*determinant(V, logarithm = TRUE)$modulus -
+    0.5*nu*determinant(V, logarithm = TRUE)$modulus +
     0.5*(nu + D + 1)*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
                         D*log(2) + determinant(V, logarithm = TRUE)$modulus) -
     0.5*nu*D
@@ -314,17 +314,18 @@ elbo_cs_IW <- function(X, inverts, params){
   }
   e22 <- apply(inv_C0, 3, function(x){-(k0/2)*mat_mult_t(Mu0,x, Mu0)})
   e23 <- apply(inv_C0, 3, function(x){-0.5*sum(t(V0)*x)})
-  e2 <- -0.5*D*T0*log(2*pi) + 0.5*(nu0 + D + 2)*sum(E_log_C0) + sum(e20) -
+  e2 <- -0.5*D*T0*(log(2*pi)-log(k0)) + 0.5*(nu0 + D + 2)*sum(E_log_C0) + sum(e20) -
     (k0/2)*D*sum(1/(k0 + RP)) + sum(e21) + sum(e22) - 0.5*T0*nu0*D*log(2) -
     T0*(0.25*D*(D-1)*log(pi) + sum(lgamma(0.5*(nu0 + 1 - c(1:D))))) +
     0.5*T0*nu0*determinant(V0, logarithm = TRUE)$modulus + sum(e23)
 
   #the data x_n's
   e3 <- -N*0.5*D*log(2*pi) + sum(RP*0.5*E_log_C0) + sum(P*e30) + sum(P*e31) +
-    sum(RP*e20) - 0.5*D*sum(RP/(k0 + RP))
+    sum(RP*e20)/k0 - 0.5*D*sum(RP/(k0 + RP))
 
   #the variationa distributions
-  e420 <- apply(L2, 3, function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})
+  #e420 <- apply(L2, 3, function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})
+  e420 <- 0.5*D*log(k0 + RP) + 0.5*c(E_log_C0)
   e421 <- apply(nu1, 2, function(x){-0.25*D*(D-1)*log(pi) -
       sum(lgamma(0.5*(x + 1 - c(1:D))))})
   e422 <- apply(V1, 3, function(x){determinant(x, logarithm = TRUE)$modulus})
@@ -355,7 +356,7 @@ elbo_cs_sparse <- function(X, inverts, params){
   inv_C0 <- 1/(B1/c(a1))
   #the eta_i's and C0_i's
   e200 <- rep(0, T0)
-  e201 <- -(0.5*k0)*Rfast::rowsums(L1^2 * inv_C0)
+  e201 <- -0.5*Rfast::rowsums(L1^2 * inv_C0)
   #for data
   #e30 <- sum(P*(-0.5*tcrossprod(X^2, inv_C0) + tcrossprod(X, (inv_C0*L1))))
   for (i in 1:T0){
@@ -364,7 +365,7 @@ elbo_cs_sparse <- function(X, inverts, params){
   e202_list <- lapply(1:T0, function(i){k0*sum(L1[i,,drop=FALSE] * Mu0 * inv_C0[i,])})
   e203_list <- lapply(1:T0, function(i){-0.5*k0*sum(Mu0^2 * inv_C0[i,])})
   e20 <- -0.5*D*T0*log(2*pi) + 0.5*D*T0*log(k0) + sum(e200) + k0*sum(e201) - 
-    (0.5*k0*D)/sum(k0 + RP) + do.call(sum, e202_list) + 
+    (0.5*k0*D)*sum(1/(k0 + RP)) + do.call(sum, e202_list) + 
     do.call(sum, e203_list)
 
   e210 <- rep(0, T0)
@@ -379,8 +380,7 @@ elbo_cs_sparse <- function(X, inverts, params){
   }
   #C1D <- matrix(C1[!diag(D)], ncol=T0)
   #C1D_inv <- 1/C1
-  e21 <- sum(e210) - log(2*c0) - sum(C1[,1]/c0)
-  
+  e21 <- sum(e210) - T0*0.5*D*(D - 1)*log(2*c0) - sum(C1[,2])/c0
   e2 <- e20 + e21 
 
   #the data X
@@ -390,10 +390,10 @@ elbo_cs_sparse <- function(X, inverts, params){
   #the variational distributions
   a10 <- a1[1, ]
   B10   <- Rfast::rowsums(log(B1))
-  e410 <- 0.5 * (D * log(a10) - B10)   
+  e410 <- 0.5 * (D * digamma(a10) - B10)   
   e420 <- a10*B10 - D*lgamma(a10) + (a10 - 1)*(D*digamma(a10) - B10) - D*a10   
-  e4 <- -0.5*D*T0*log(2*pi + 1) + 0.5*D*sum(log(k0 + RP)) +
-    sum(e410) + sum(e420) + - log(2) - sum(C1[,3]) - sum(C1[,2])
+  e4 <- -0.5*D*T0*(log(2*pi) + 1) + 0.5*D*sum(log(k0 + RP)) +
+    sum(e410) + sum(e420) - T0*0.5*D*(D - 1)*(1 + log(2)) - sum(C1[,3])
 
   return(c("e_mean_cov"=e2, "e_data"=e3, "me_var"=-e4))
 }
@@ -442,8 +442,8 @@ elbo_cs_offd_normal <- function(X, inverts, params){
     e31[,i] <- mat_mult_t(L1[i,,drop=FALSE], temp, X)
   }
   e203 <- apply(inv_C0, 3, function(x){-(k0/2)*mat_mult_t(Mu0, x, Mu0)})
-  e20 <- -0.5*T0*log(2*pi) + 0.5*log(k0) + sum(e200) + sum(e201) -
-    (0.5*k0*D)/sum(k0 + RP) + sum(e202) + sum(e203)
+  e20 <- -0.5*D*T0*(log(2*pi)-log(k0)) + sum(e200) + sum(e201) -
+    (0.5*k0*D)*sum(1/(k0 + RP)) + sum(e202) + sum(e203)
 
   e210 <- rep(0, T0)
   for (i in 1:T0){
@@ -455,7 +455,7 @@ elbo_cs_offd_normal <- function(X, inverts, params){
 
   #the data X
   e3 <- -N*0.5*D*log(2*pi) + sum(RP*e200) + sum(P*e30) + sum(P*e31) +
-    sum(RP*e201) - 0.5*D*sum(RP/(k0 + RP))
+    sum(RP*e201)/k0 - 0.5*D*sum(RP/(k0 + RP))
 
   #the variationa distributions
   e420 <- rep(0, T0)

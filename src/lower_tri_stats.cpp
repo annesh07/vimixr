@@ -17,7 +17,7 @@ Rcpp::NumericVector lower_tri_stats(const Rcpp::NumericMatrix& M) {
     for (int i = j + 1; i < n; i++) {
       const double v = col[i];
       s_x    += v;
-      s_x2   += v * v;
+      s_x2   += 1.0 / v;
       s_logx -= std::log(v);
     }
   }

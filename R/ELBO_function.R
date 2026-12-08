@@ -40,24 +40,11 @@ ELBO_function <- function(fixed_variance = FALSE, covariance_type = "diagonal",
   P <- params[["P"]]
   RP <- Rfast::colsums(P)
 
-  #expectation of alpha prior
-  e_alpha <- s1*log(s2) - lgamma(s1) + (s1 - 1)*(digamma(W1) - log(W2)) -
-    s2 * (W1 / W2)
-
-  #expectation of latent probability allocation prior
-  cp <- RP #cluster proportions
-  v_cp <- Rfast::colsums(P*(1 - P)) #variance of the cluster proportions
-  ccp <- cum_clustprop(P) #cumulative cluster proportions
-  v_ccp <- cum_clustprop_var(P) #variance of the cumulative cluster proportions
-  e_indiv_alloc <- lgamma(1 + cp) + 0.5 * trigamma(1 + cp) * v_cp +
-    lgamma(W1 / W2 + ccp) + 0.5 * trigamma(W1 / W2 + ccp) * ((W1 / W2^2) + v_ccp) -
-    lgamma(1 + W1 / W2 + cp + ccp) -
-    0.5*trigamma(1 + W1 / W2 + cp + ccp) * (W1 / W2^2 + v_cp + v_ccp)
-  e_alloc <- T0 * (digamma(W1) - log(W2)) + sum(e_indiv_alloc)
-
-  #Variational expectation of alpha & latent allocations
-  e_alpha_post <- W1 * log(W2) - lgamma(W1) + (W1 - 1)*(-log(W2) + digamma(W1)) - W1
-  e_alloc_post <- sum(exp(Plog) * Plog)
+  dp_terms <- elbo_dp_terms(params)
+  e_alpha <- dp_terms[["e_alpha"]]
+  e_alloc <- dp_terms[["e_alloc"]]
+  e_alpha_post <- dp_terms[["e_alpha_post"]]
+  e_alloc_post <- dp_terms[["e_alloc_post"]]
 
   if(covariance_type == "diagonal") {
 

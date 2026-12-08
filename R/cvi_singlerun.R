@@ -30,6 +30,7 @@
 #' distributed ('off-diagonal normal')
 #' @param maxit Maximum number of iterations for variational updates
 #' @param varargs List of case specific parameters
+#' @param update allocation update, either `"parallel"` or `"sequential"`
 #'
 #' @return a `list` with the following elements:
 #'   - `alpha`: posterior DP concentration parameter
@@ -45,7 +46,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                        prior_mean_eta, post_mean_eta,
                        fixed_variance, covariance_type, 
                        cluster_specific_covariance,
-                       variance_prior_type, maxit, varargs){
+                       variance_prior_type, maxit, varargs, update = "parallel"){
   params <- list()
   inverts <- list()
   
@@ -207,22 +208,27 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   
   for (m in 1:maxit){
     
-    updated_params <- CVI_update_function(fixed_variance, covariance_type,
-                                          cluster_specific_covariance,
-                                          variance_prior_type,
-                                          X, inverts, params)
+    if (update == "sequential") {
+      updated_params <- sparse_sequential_update(X, params)
+    } else {
+      updated_params <- CVI_update_function(fixed_variance, covariance_type,
+                                            cluster_specific_covariance,
+                                            variance_prior_type,
+                                            X, inverts, params)
+    }
     
     params <- updated_params
     elbo_values[[m+1]] <- ELBO_function(fixed_variance, covariance_type,
                                         cluster_specific_covariance,
                                         variance_prior_type, X, inverts, params)
-    if (abs(sum(elbo_values[[m]]) - sum(elbo_values[[m + 1]])) < 0.000001 ){
+    e_new <- sum(elbo_values[[m + 1]])
+    if (abs(sum(elbo_values[[m]]) - e_new) < 1e-6*abs(e_new)) {
       break
     }
     
     if (m > 3) {
-      if (abs(sum(elbo_values[[m+1]]) - sum(elbo_values[[m-2]])) < 1e-8 ||
-          abs(sum(elbo_values[[m+1]]) - sum(elbo_values[[m-1]])) < 1e-8) {
+      if (abs(e_new - sum(elbo_values[[m-2]])) < 1e-6*abs(e_new) ||
+          abs(e_new - sum(elbo_values[[m-1]])) < 1e-6*abs(e_new)) {
         
         message("Stopping: ELBO oscillating or stuck.")
         break

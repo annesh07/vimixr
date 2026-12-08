@@ -41,36 +41,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
   
   RP <- Rfast::colsums(P)
   #probability matrix update based on latent allocations
-  P2 <- matrix(0, N, T0)
-  full_eni <- Rfast::colsums(P)              
-  full_vni <- Rfast::colsums(P * (1 - P))   
-  full_enj <- cum_clustprop(P)              
-  full_vnj <- cum_clustprop_var(P)          
-  row_T <- Rfast::rowsums(P)             
-  row_S <- t(apply(P, 1, cumsum))
-  for (n in 1:N){
-    #update of the n^th vector is done by considering all the vecors except
-    #the n^th one
-    sn <- row_S[n, ]                    
-    tn <- row_T[n]                      
-    pn <- P[n, ]                       
-    
-    p_eni <- full_eni - pn
-    p_vni <- full_vni - pn * (1 - pn)
-    p_enj <- full_enj - (tn - sn)
-    p_vnj <- full_vnj - sn * (tn - sn)
-
-    P20 <- log(1 + p_eni) - p_vni/((1 + p_eni)^2) - log(1 + p_eni + p_enj +
-                                                          (W1/W2)) +
-      (p_vni + p_vnj + (W1/(W2^2)))/((1 + p_eni + p_enj + (W1/W2))^2)
-
-    P21 <- log((W1/W2) + p_enj) - (p_vnj + (W1/(W2^2)))/(((W1/W2) + p_enj)^2) -
-      log(1 + p_eni + p_enj + (W1/W2)) +
-      (p_vni + p_vnj + (W1/(W2^2)))/((1 + p_eni + p_enj + (W1/W2))^2)
-    P22 <- c(0, cumsum(P21[1:(T0-1)]))
-
-    P2[n,] <- P20 + P22
-  }
+  P2 <- stick_breaking_term(P, W1, W2)
 
   if(covariance_type == "diagonal") {
 
@@ -102,11 +73,12 @@ CVI_update_function <- function(fixed_variance = FALSE,
       Plog <- Plog[,ord]
       P <- P[,ord]
       RP <- Rfast::colsums(P)
-
+      dC0 <- diag(inv_C0)
       #updated parameters of eta's
       for (i in 1:T0){
-        L1[i,] <- Mu00 + t_mat_mult(P[, i, drop=FALSE], X, inv_C0)
-        L2[i, 1] <- L20 + sum(P[, i])
+        A <- L20 + sum(P[, i])*dC0
+        L2[i, 1] <- mean(A)
+        L1[i,] <- L2[i, 1]*(Mu00 + t_mat_mult(P[, i, drop=FALSE], X, inv_C0))/A
       }
 
       params$post_precision_scalar_eta <- L2
@@ -424,11 +396,11 @@ CVI_update_function <- function(fixed_variance = FALSE,
           
           nu1 <- nu0 + matrix(RP, nrow=1)
           for (i in 1:T0){
+            L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/(k0 + RP[i])
             V10 <- t_mat_mult(X, diag(P[,i]), X)
             V1[,,i] <- V0 + k0*matrix(Mu0, nrow = D, ncol = D,
                                           byrow = TRUE)*c(Mu0) +
-              V10 + diag(1e-6, D)
-            L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/(k0 + RP[i])
+              V10 - (k0 + RP[i])*tcrossprod(L1[i,]) + diag(1e-6, D)
           }
           
           V1_inv <- array(apply(V1, 3, function(x){spdinv(x)}), dim = dim(V1))
@@ -466,7 +438,10 @@ CVI_update_function <- function(fixed_variance = FALSE,
           ord <- order(RP, decreasing = TRUE)
           Plog <- Plog[,ord]
           P <- P[,ord]
-
+          L1 <- L1[ord,]
+          V1 <- V1[,,ord]
+          nu1 <- nu1[1,ord, drop=FALSE]
+          
           params$post_df_cs_cov <- nu1
           params$post_scale_cs_cov <- V1
           params$post_mean_eta <- L1
@@ -484,33 +459,22 @@ CVI_update_function <- function(fixed_variance = FALSE,
           C1 <- params$post_var_offd_cs_cov
           k0 <- params$scaling_cov_eta
 
+          kernel <- sparse_kernel_update(X, P, params)
+          a1 <- kernel$a1
+          B1 <- kernel$B1
+          C1 <- kernel$C1
+          L1 <- kernel$L1
           RP <- Rfast::colsums(P)
-          a1 <- matrix(a0 + RP + 1, nrow = 1, ncol = T0)
-          idx <- 1 + 0:(D-1) * (D+1)
-          L1_constant <- crossprod(X, P)
-          C01_constant <- k0*crossprod(Mu0, Mu0)
-          B1_constant <- crossprod(X^2, P)
-          for (i in 1:T0){
-            B1[i,] <- b0[i,] + 0.5*B1_constant[,i] + (0.5*k0*Mu0^2)
-            #C01 <- (1/c0 + abs(crossprod(X, X*P[,i]) + C01_constant))[-idx]
-            #C01[idx] <- 0
-            #C1[,,i] <- Rfast::Diag.fill(1/C01, rep(0, D))
-            #C1[i,] <- sparse_cov_op(C01)
-            C1[i,] <- lower_tri_stats(1/c0 + abs(crossprod(X, X*P[,i]) + C01_constant))
-            L1[i,] <- (Mu0*k0 + L1_constant[,i])/(k0 + RP[i])
-          }
           #expectation of inverse of C0, data covariance matrix
           inv_C0 <- 1/(B1/c(a1))
-
+          
           #updating the latent probability values
-          P230 <- matrix(0, nrow = N, ncol = T0)
-          P233 <- matrix(0, nrow = N, ncol = T0)
+          P233 <- -0.5*mat_mult(X^2, inv_C0, transpose_B = TRUE)
+          P230 <- mat_mult(X, inv_C0*L1, transpose_B = TRUE)
           P231 <- matrix(0, nrow = 1, ncol = T0)
           P232 <- matrix(0, nrow = 1, ncol = T0)
           for (i in 1:T0){
             temp <- inv_C0[i,]
-            P233[,i] <- -0.5*mat_mult(X^2, temp)
-            P230[,i] <- mat_mult(X, (temp*L1[i,]))
             P231[1,i] <- -0.5*sum(L1[i,,drop=FALSE]^2 * temp)
             P232[1,i] <- 0.5*sum(digamma(a1[1,i]) - log(B1[i,]))
           }
@@ -553,11 +517,13 @@ CVI_update_function <- function(fixed_variance = FALSE,
           
           a1 <- matrix(a0 + RP, nrow = 1, ncol = T0)
           for (i in 1:T0){
-            B1[i,] <- b0 + Rfast::eachcol.apply(X^2, P[,i], oper = "*")
-            C01 <- -0.5*c0*t_mat_mult(X, diag(P[,i]), X)
+            C01 <- -0.5*c0*(t_mat_mult(X, diag(P[,i]), X) +
+                   k0*tcrossprod(c(Mu0)) - (k0 + RP[i])*tcrossprod(L1[i,]))
             C1[,,i] <- Rfast::Diag.fill(C01, rep(0, D))
             L1[i,] <- (Mu0*k0 +
                          Rfast::eachcol.apply(X, P[,i], oper = "*"))/(k0 + RP[i])
+            B1[i,] <- b0 + Rfast::eachcol.apply(X^2, P[,i], oper = "*") +
+                            k0*Mu0^2 - (k0 + RP[i])*L1[i,]^2
           }
           
           #expectation of inverse of data covariance matrix
@@ -590,6 +556,10 @@ CVI_update_function <- function(fixed_variance = FALSE,
           ord <- order(RP, decreasing = TRUE)
           Plog <- Plog[,ord]
           P <- P[,ord]
+          L1 <- L1[ord,]
+          a1 <- a1[1,ord, drop = FALSE]
+          B1 <- B1[ord,]
+          C1 <- C1[,,ord]
           
           params$post_shape_d_cs_cov <- a1
           params$post_rate_d_cs_cov <- B1
@@ -611,32 +581,9 @@ CVI_update_function <- function(fixed_variance = FALSE,
   params$P <- P
   
   #update for concentration parameter alpha
-  C0sum <- Rfast::colsums(P)
-  index <- which(C0sum >= 1)
-  l0 <- max(index)
-  #update of the shape parameter of alpha
-  W1 <- s1 + l0 - 1
-  #update of the rate parameter of alpha
-  alpha0 <- l0/log(N)
-  if (l0 > 1){
-    a_eni <- Rfast::colsums(P[,1:l0])
-    a_vni <- Rfast::colsums(P[,1:l0]*(1-P[,1:l0]))
-    a_enj <- cum_clustprop(P[,1:l0])
-    a_vnj <- cum_clustprop_var(P[,1:l0])
-    W20 <- log(alpha0 + a_eni[1:(l0 - 1)] + a_enj[1:(l0 - 1)]) -
-      0.5*(a_vni[1:(l0 - 1)] +
-             a_vnj[1:(l0 - 1)])/((alpha0 + a_eni[1:(l0 - 1)] +
-                                    a_enj[1:(l0 - 1)])^2) -
-      log(alpha0 + a_enj[1:(l0 - 1)]) +
-      0.5*a_vnj[1:(l0 - 1)]/((alpha0 + a_enj[1:(l0 - 1)])^2)
-    W21 <- log(alpha0 + a_eni[l0]) - 0.5*a_vni[l0]/((alpha0 + a_eni[l0])^2) -
-      log(alpha0)
-    W2f <- sum(W20) + W21
-  } else {
-    W2f <- log(alpha0 + sum(P[,l0])) -
-      0.5*sum(P[,l0]*(1-P[,l0]))/((alpha0 + sum(P[,l0]))^2) - log(alpha0)
-  }
-  W2 <- s2  + W2f
+  alpha_post <- update_alpha(P, N, s1, s2)
+  W1 <- alpha_post[["post_shape_alpha"]]
+  W2 <- alpha_post[["post_rate_alpha"]]
   
   params$post_shape_alpha <- W1
   params$post_rate_alpha <- W2

@@ -21,7 +21,8 @@ run_single(
   cluster_specific_covariance,
   variance_prior_type,
   maxit,
-  varargs
+  varargs,
+  update = "parallel"
 )
 }
 \arguments{
@@ -71,6 +72,8 @@ distributed ('off-diagonal normal')}
 \item{maxit}{Maximum number of iterations for variational updates}
 
 \item{varargs}{List of case specific parameters}
+
+\item{update}{allocation update, either \code{"parallel"} or \code{"sequential"}}
 }
 \value{
 a \code{list} with the following elements:

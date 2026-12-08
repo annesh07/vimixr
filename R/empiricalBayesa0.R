@@ -22,7 +22,7 @@ eBa0 <- function(logP, X,
   
   P <- exp(logP)
   Rk  <- Rfast::colsums(P)
-  Sk <- 0.5*mat_mult(t(P),X^2)
+  Sk <- 0.5*(mat_mult(t(P),X^2) - mat_mult(t(P),X)^2/Rk)
   PSk <- 0.5*Sk^2 - 0.5*Sk*Rk
   
   df_vec <- function(a_vec) {

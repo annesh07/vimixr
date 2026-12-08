@@ -80,6 +80,74 @@ sparse_cov_op <- function(X, P, inv_C0, L1) {
     .Call(`_vimixr_sparse_cov_op`, X, P, inv_C0, L1)
 }
 
+#' Off-diagonal statistics of the Sparse DPMM kernel
+#'
+#' For each cluster k and each pair i > j, computes
+#' v = 1/c0 + |sum_n P(n, k) (x_ni - m_ki) (x_nj - m_kj)
+#'             + k0 n_k / (k0 + n_k) (m_ki - Mu0_i) (m_kj - Mu0_j)|,
+#' where n_k and m_k are the weight and the weighted mean of cluster k, and
+#' returns the sum of v, the sum of 1/v and minus the sum of log(v), as
+#' lower_tri_stats(). Samples whose weights are too small to change any v
+#' beyond its rounding error are skipped.
+#'
+#' @param X data matrix (N x D)
+#' @param P allocation probability matrix (N x T0)
+#' @param Mu0 prior mean (length D)
+#' @param k0 scaling of the prior covariance of the means
+#' @param c0 prior variance of the off-diagonal precisions
+#'
+#' @return a T0 x 3 matrix
+#'
+#' @keywords internal
+#' @noRd
+sparse_offdiag_stats <- function(X, P, Mu0, k0, c0) {
+    .Call(`_vimixr_sparse_offdiag_stats`, X, P, Mu0, k0, c0)
+}
+
+#' One sequential sweep of the allocation update for the Sparse DPMM
+#'
+#' Each sample is removed from the cluster statistics and from the collapsed
+#' stick-breaking counts, its allocation probabilities are computed from the
+#' remaining samples, and it is added back. The logarithms of a cluster are
+#' recomputed only when its kernel parameters have changed.
+#'
+#' @param X data matrix (N x D)
+#' @param P allocation probability matrix (N x T0)
+#' @param Mu0 prior mean (length D)
+#' @param a0 prior shape of the diagonal precisions (length T0)
+#' @param b0 prior rate of the diagonal precisions (T0 x D)
+#' @param k0 scaling of the prior covariance of the means
+#' @param W1 posterior shape of the concentration parameter
+#' @param W2 posterior rate of the concentration parameter
+#' @param order 0-based order in which the samples are visited
+#'
+#' @return the updated allocation probability matrix
+#'
+#' @keywords internal
+#' @noRd
+sparse_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, k0, W1, W2, order) {
+    .Call(`_vimixr_sparse_sequential_sweep_cpp`, X, P, Mu0, a0, b0, k0, W1, W2, order)
+}
+
+#' Collapsed stick-breaking term of the allocation update, by sample
+#'
+#' Second-order expansion of the collapsed stick-breaking prior, from the
+#' leave-one-out statistics of each sample (cumulative sums in long double).
+#'
+#' @param P allocation probability matrix (N x T0)
+#' @param eni,vni,enj,vnj stick-breaking statistics over all samples
+#' @param row_T row sums of P
+#' @param W1 posterior shape parameter of the DP concentration alpha
+#' @param W2 posterior rate parameter of the DP concentration alpha
+#'
+#' @return a N x T0 matrix of log-weights
+#'
+#' @keywords internal
+#' @noRd
+stick_breaking_rows <- function(P, eni, vni, enj, vnj, row_T, W1, W2) {
+    .Call(`_vimixr_stick_breaking_rows`, P, eni, vni, enj, vnj, row_T, W1, W2)
+}
+
 #' sweep_3D
 #'
 #' A C++ alternative of sweep() function from base R

@@ -173,6 +173,11 @@
 #' choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
 #' and Laplace distributed ('sparse') or element-wise Gamma and Normal
 #' distributed ('off-diagonal normal')
+#' @param update allocation update: `"sequential"` updates the samples one at
+#' a time from leave-one-out statistics, `"parallel"` updates all samples from
+#' the same statistics. Default is `NULL`, i.e. `"sequential"` for the sparse
+#' cluster-specific covariance and `"parallel"` otherwise (the only one
+#' implemented for the other models)
 #' @param ... additional parameters, further details given below
 #'
 #' @returns `[vimixr()]` returns a `list` with the following elements:
@@ -230,6 +235,7 @@ cvi_npmm <- function(X, variational_params,
                      cluster_specific_covariance=TRUE,
                      variance_prior_type=c("IW", "decomposed", "sparse",
                                            "off-diagonal normal"),
+                     update = NULL,
                      ...
                      ){
   N <- nrow(X)
@@ -240,6 +246,18 @@ cvi_npmm <- function(X, variational_params,
   #if multi-initialisation is required
   need_random_logP <- is.null(log_prob_matrix)
   sparse_case <- (covariance_type == "full" && !fixed_variance && cluster_specific_covariance && variance_prior_type == "sparse")
+  if (is.null(update)) {
+    if (sparse_case) {
+      update <- "sequential"
+    } else {
+      update <- "parallel"
+    }
+  }
+  update <- match.arg(update, c("sequential", "parallel"))
+  if (update == "sequential" && !sparse_case) {
+    stop("sequential updates are only implemented for the sparse ",
+         "cluster-specific covariance")
+  }
   need_random_priors <- sparse_case && (is.null(varargs$prior_shape_d_cs_cov) || is.null(varargs$prior_rate_d_cs_cov))
   effective_n_inits <- if (need_random_logP || need_random_priors) n_inits else 1L
   
@@ -290,7 +308,8 @@ cvi_npmm <- function(X, variational_params,
                cluster_specific_covariance = cluster_specific_covariance,
                variance_prior_type = variance_prior_type, 
                maxit = maxit, 
-               varargs = varargs)
+               varargs = varargs,
+               update = update)
   }
   # Parallel setup if requested and multi-init
   if (effective_n_inits > 1 && parallel &&
@@ -315,8 +334,10 @@ cvi_npmm <- function(X, variational_params,
 
   # Select best based on VLL if multi-init; else just the single result
   if (effective_n_inits > 1){
-    final_elbos <- sapply(results, 
-                          function(out){as.numeric(utils::tail(out$optimisation$ELBO, 1)[[1]]["e_data"])})
+    # final_elbos <- sapply(results, 
+    #                       function(out){as.numeric(utils::tail(out$optimisation$ELBO, 1)[[1]]["e_data"])})
+    final_elbos <- vapply(results, 
+                          FUN = function(out){return(sum(utils::tail(out$optimisation$ELBO, 1)[[1]]))}, FUN.VALUE = numeric(1))
     best_idx <- which.max(final_elbos)
     best_result <- results[[best_idx]]
     best_result$index <- best_idx

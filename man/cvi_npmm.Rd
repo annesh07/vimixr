@@ -23,6 +23,7 @@ cvi_npmm(
   fixed_variance = FALSE,
   cluster_specific_covariance = TRUE,
   variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
+  update = NULL,
   ...
 )
 }
@@ -79,6 +80,12 @@ matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
 and Laplace distributed ('sparse') or element-wise Gamma and Normal
 distributed ('off-diagonal normal')}
+
+\item{update}{allocation update: \code{"sequential"} updates the samples one at
+a time from leave-one-out statistics, \code{"parallel"} updates all samples from
+the same statistics. Default is \code{NULL}, i.e. \code{"sequential"} for the sparse
+cluster-specific covariance and \code{"parallel"} otherwise (the only one
+implemented for the other models)}
 
 \item{...}{additional parameters, further details given below}
 }
