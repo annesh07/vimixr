@@ -22,7 +22,8 @@ run_single(
   cluster_specific_covariance,
   variance_prior_type,
   maxit,
-  varargs
+  varargs,
+  update = "parallel"
 )
 ```
 
@@ -106,6 +107,10 @@ run_single(
 - varargs:
 
   List of case specific parameters
+
+- update:
+
+  allocation update, either `"parallel"` or `"sequential"`
 
 ## Value
 
