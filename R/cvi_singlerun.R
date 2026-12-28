@@ -178,19 +178,6 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                        variance_prior_type)
           
           
-        } else if (variance_prior_type == "sparse_diagonal"){
-          #diagonal Sparse DPMM, used internally to start the sparse model
-          params$prior_shape_d_cs_cov <- config$prior_shape_d_cs_cov
-          params$prior_rate_d_cs_cov <- config$prior_rate_d_cs_cov
-          params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
-          params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
-          params$scaling_cov_eta <- varargs$scaling_cov_eta
-          
-          params_check(params, fixed_variance, covariance_type,
-                       cluster_specific_covariance,
-                       variance_prior_type)
-          
-          
         } else if (variance_prior_type == "off-diagonal normal"){
           params$prior_shape_d_cs_cov <- varargs$prior_shape_d_cs_cov
           params$prior_rate_d_cs_cov <- varargs$prior_rate_d_cs_cov
@@ -220,6 +207,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           params$prior_rate_d_cs_cov <- config$prior_rate_d_cs_cov
           params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
           params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
+          #scale c0 of the Laplace priors of the off-diagonal elements
+          params$prior_var_offd_cs_cov <- varargs$prior_var_offd_cs_cov
           params$scaling_cov_eta <- varargs$scaling_cov_eta
           params_check(params, fixed_variance, covariance_type,
                        cluster_specific_covariance,
@@ -228,22 +217,14 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
             params$post_shape_d_cs_cov, T0, D)
           params$post_rate_d_cs_cov <- chol_ng_expand(
             params$post_rate_d_cs_cov, T0, D)
-          #Gamma prior of lambda^2, the squared rate of the Laplace priors
-          params$prior_shape_lambda2 <- if (is.null(varargs$prior_shape_lambda2))
-            1 else varargs$prior_shape_lambda2
-          params$prior_rate_lambda2 <- if (is.null(varargs$prior_rate_lambda2))
-            1/(4*D) else varargs$prior_rate_lambda2
-          params$laplace_lambda <- if (is.null(varargs$laplace_lambda))
-            "shared" else varargs$laplace_lambda
-          n_lambda <- if (params$laplace_lambda == "shared") 1 else T0
-          params$post_shape_lambda2 <- rep(params$prior_shape_lambda2, n_lambda)
-          params$post_rate_lambda2 <- rep(params$prior_rate_lambda2, n_lambda)
-          #off-diagonal elements initialized with zero means
-          H0 <- matrix(params$prior_shape_lambda2/params$prior_rate_lambda2,
-                       D, D)
-          H0[upper.tri(H0, diag = TRUE)] <- 0
+          #off-diagonal elements initialized with zero means and precisions
+          #lambda^2 = 1/c0^2
           params$post_offd_mean_cs_cov <- array(0, c(D, D, T0))
-          params$post_offd_prec_cs_cov <- array(H0, c(D, D, T0))
+          lower <- lower.tri(diag(D))
+          params$post_offd_prec_cs_cov <- array(vapply(
+            laplace_lambda2(params), FUN = function(l2) {
+              return(l2*lower)
+            }, FUN.VALUE = numeric(D*D)), c(D, D, T0))
           #relative tolerance of the inner updates for fixed allocations
           params$laplace_tol <- if (is.null(varargs$laplace_tol)) 1e-6 else
             varargs$laplace_tol
@@ -270,10 +251,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   
   for (m in 1:maxit){
     
-    if (update == "sequential" && variance_prior_type == "sparse") {
+    if (update == "sequential") {
       updated_params <- laplace_sequential_update(X, params)
-    } else if (update == "sequential") {
-      updated_params <- sparse_sequential_update(X, params)
     } else {
       updated_params <- CVI_update_function(fixed_variance, covariance_type,
                                             cluster_specific_covariance,
@@ -390,21 +369,6 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
           
-        } else if (variance_prior_type == "sparse_diagonal"){
-          a1 <- params$post_shape_d_cs_cov
-          B1 <- params$post_rate_d_cs_cov
-          
-          #expectation of inverse of C0, data covariance matrix
-          inv_C0 <- array(0, c(D, D, T0))
-          for (i in 1:T0){
-            inv_C0[,,i] <- temp <- Rfast::Diag.matrix(D, a1[1,i]/B1[i,])
-          }
-          
-          post_distribution[["Mean"]] = L1
-          post_distribution[["Precision_cs"]] = inv_C0
-          post_distribution[["Precision_cs_a1"]] = a1
-          post_distribution[["Precision_cs_B1"]] = B1
-          
         } else if (variance_prior_type == "off-diagonal normal"){
           #expectation of the cluster precision matrices
           inv_C0 <- array(0, c(D, D, T0))
@@ -431,9 +395,6 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
 
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
-          post_distribution[["Lambda2"]] = cbind(
-            "shape" = params$post_shape_lambda2,
-            "rate" = params$post_rate_lambda2)
 
         } else {
           stop("'variance_prior_type' can only be either 'IW' or 'decomposed'

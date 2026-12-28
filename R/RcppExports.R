@@ -111,31 +111,6 @@ sparse_cov_op <- function(X, P, inv_C0, L1) {
     .Call(`_vimixr_sparse_cov_op`, X, P, inv_C0, L1)
 }
 
-#' One sequential sweep of the allocation update for the Sparse DPMM
-#'
-#' Each sample is removed from the cluster statistics and from the collapsed
-#' stick-breaking counts, its allocation probabilities are computed from the
-#' remaining samples, and it is added back. The logarithms of a cluster are
-#' recomputed only when its kernel parameters have changed.
-#'
-#' @param X data matrix (N x D)
-#' @param P allocation probability matrix (N x T0)
-#' @param Mu0 prior mean (length D)
-#' @param a0 prior shape of the diagonal precisions (length T0)
-#' @param b0 prior rate of the diagonal precisions (T0 x D)
-#' @param k0 scaling of the prior covariance of the means
-#' @param ea expected value of the concentration parameter alpha
-#' @param va variance of alpha (0 when alpha is fixed)
-#' @param order 0-based order in which the samples are visited
-#'
-#' @return the updated allocation probability matrix
-#'
-#' @keywords internal
-#' @noRd
-sparse_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, k0, ea, va, order) {
-    .Call(`_vimixr_sparse_sequential_sweep_cpp`, X, P, Mu0, a0, b0, k0, ea, va, order)
-}
-
 #' Collapsed stick-breaking term of the allocation update, by sample
 #'
 #' Second-order expansion of the collapsed stick-breaking prior, from the

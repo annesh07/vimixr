@@ -1,8 +1,9 @@
 #' Kernel update of a cluster precision with Laplace Cholesky prior
 #'
 #' Precision `Lambda = L L'`, with `L` lower triangular, `L[d, d]^2 ~
-#' Gamma(a0[d], b0[d])` and `L[j, d] ~ Laplace(0, 1/lambda)` for `j > d`,
-#' written as `L[j, d] | tau ~ N(0, tau)`, `tau ~ Exp(lambda^2/2)`. With
+#' Gamma(a0[d], b0[d])` and `L[j, d] ~ Laplace(0, c0)` for `j > d`, i.e. with
+#' rate `lambda = 1/c0`, written as `L[j, d] | tau ~ N(0, tau)`,
+#' `tau ~ Exp(lambda^2/2)`. With
 #' `u_d = L[(d + 1):D, d] / L[d, d]`, the variational posterior is
 #' `L[d, d]^2 ~ Gamma(a1[d], b1[d])` and, given `L[d, d]`, independent
 #' `u[j, d] ~ N(U[j, d], 1/(L[d, d]^2 H[j, d]))`.
@@ -179,6 +180,23 @@ gamma_terms <- function(r0, d0, r1, d1){
 }
 
 
+#' Squared rate of the Laplace priors of the off-diagonal elements
+#'
+#' The prior of the off-diagonal elements of the Cholesky factors is
+#' `Laplace(0, c0)`, with `c0 = prior_var_offd_cs_cov` its scale (one value, or
+#' one per cluster), so `lambda^2 = 1/c0^2` is fixed.
+#'
+#' @param params a list of required arguments
+#'
+#' @return a vector of length T0
+#'
+#' @keywords internal
+#' @noRd
+laplace_lambda2 <- function(params){
+  return(rep_len(1/params$prior_var_offd_cs_cov^2, params$T0))
+}
+
+
 #' Kernel step of the cluster-specific Laplace Cholesky model
 #'
 #' Updates the means of the clusters and the posteriors of their
@@ -204,7 +222,7 @@ laplace_kernel_step <- function(X, P, params){
   B1 <- params$post_rate_d_cs_cov
   U1 <- params$post_offd_mean_cs_cov
   H1 <- params$post_offd_prec_cs_cov
-  E_lambda2 <- rep_len(params$post_shape_lambda2/params$post_rate_lambda2, T0)
+  E_lambda2 <- laplace_lambda2(params)
   RP <- Rfast::colsums(P)
   L1 <- matrix(0, T0, D)
   Q1 <- matrix(0, T0, D)
@@ -289,8 +307,8 @@ laplace_group_sums <- function(x, ix, by = c("col", "row")){
 #' Variance step of the Laplace Cholesky model
 #'
 #' With the off-diagonal means fixed, updates `E[1/tau]`, the off-diagonal
-#' precisions, the rates of the squared diagonal and the posterior of
-#' `lambda^2`, each to its optimum given the others.
+#' precisions and the rates of the squared diagonal, each to its optimum
+#' given the others.
 #'
 #' @param params a list of required arguments, after [laplace_kernel_step()]
 #' @param ix output of [laplace_index()]
@@ -305,8 +323,7 @@ laplace_variance_step <- function(params,
   T0 <- params$T0
   b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
   a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
-  E_lambda2 <- rep_len(params$post_shape_lambda2/params$post_rate_lambda2, T0)
-  lam <- E_lambda2[ix$cl]
+  lam <- laplace_lambda2(params)[ix$cl]
   U2 <- params$post_offd_mean_cs_cov[ix$pos]^2
   E_L2 <- (a1/params$post_rate_d_cs_cov)[ix$cc]*U2 +
     1/params$post_offd_prec_cs_cov[ix$pos]
@@ -315,16 +332,6 @@ laplace_variance_step <- function(params,
   B1 <- b0 + 0.5*(params$post_quad_cs_cov + laplace_group_sums(E*U2, ix, "col"))
   params$post_offd_prec_cs_cov[ix$pos] <- H
   params$post_rate_d_cs_cov <- B1
-  E_tau <- sqrt(((a1/B1)[ix$cc]*U2 + 1/H)/lam) + 1/lam
-  n_off <- D*(D - 1)/2
-  if (params$laplace_lambda == "shared") {
-    params$post_shape_lambda2 <- params$prior_shape_lambda2 + T0*n_off
-    params$post_rate_lambda2 <- params$prior_rate_lambda2 + 0.5*sum(E_tau)
-  } else {
-    params$post_shape_lambda2 <- rep(params$prior_shape_lambda2 + n_off, T0)
-    params$post_rate_lambda2 <- params$prior_rate_lambda2 +
-      0.5*unname(vapply(split(E_tau, ix$cl), FUN = sum, FUN.VALUE = numeric(1)))
-  }
   return(params)
 }
 
@@ -335,7 +342,7 @@ laplace_variance_step <- function(params,
 #' @param ix output of [laplace_index()]
 #'
 #' @return the sum of the terms of the ELBO that depend on the off-diagonal
-#' precisions, on the rates of the squared diagonal and on `lambda^2`
+#' precisions and on the rates of the squared diagonal
 #'
 #' @keywords internal
 #' @noRd
@@ -348,10 +355,8 @@ laplace_variance_elbo <- function(params,
   b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
   a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
   B1 <- params$post_rate_d_cs_cov
-  r1 <- rep_len(params$post_shape_lambda2, T0)
-  d1 <- rep_len(params$post_rate_lambda2, T0)
-  E_lambda2 <- (r1/d1)[ix$cl]
-  E_loglambda2 <- (digamma(r1) - log(d1))[ix$cl]
+  E_lambda2 <- laplace_lambda2(params)[ix$cl]
+  E_loglambda2 <- log(E_lambda2)
   H <- params$post_offd_prec_cs_cov[ix$pos]
   E_L2 <- (a1/B1)[ix$cc]*params$post_offd_mean_cs_cov[ix$pos]^2 + 1/H
   v <- laplace_group_sums(1/H, ix, "row")
@@ -360,9 +365,7 @@ laplace_variance_elbo <- function(params,
     sum(gamma_terms(a0, b0, a1, B1)) +
     sum(E_loglambda2 - log(2) - 0.5*log(E_lambda2) - sqrt(E_lambda2*E_L2)) +
     0.5*length(H)*log(2*pi*exp(1)) - 0.5*sum(log(H))
-  tl <- gamma_terms(params$prior_shape_lambda2, params$prior_rate_lambda2,
-                    params$post_shape_lambda2, params$post_rate_lambda2)
-  return(out + sum(tl))
+  return(out)
 }
 
 
@@ -396,19 +399,17 @@ laplace_loglik <- function(X, P, params){
 }
 
 
-#' Kernels and lambda^2 of the Laplace Cholesky model for fixed allocations
+#' Kernels of the Laplace Cholesky model for fixed allocations
 #'
 #' One kernel step, then variance steps with SQUAREM extrapolation of the
-#' log-precisions, log-rates and log-rate of `lambda^2`, until the largest
-#' change of `log E[lambda^2]` is below `tol_lambda` or a cycle increases
-#' the ELBO by less than `tol` in relative terms. An extrapolated state
-#' is kept only if it does not decrease the ELBO.
+#' log-precisions and log-rates, until a cycle increases the ELBO by less than
+#' `tol` in relative terms. An extrapolated state is kept only if it does not
+#' decrease the ELBO.
 #'
 #' @param X the data matrix
 #' @param P allocation probability matrix (N x T0)
 #' @param params a list of required arguments
 #' @param tol relative tolerance on the ELBO
-#' @param tol_lambda tolerance on the change of `log E[lambda^2]`
 #' @param max_cycles maximum number of SQUAREM cycles
 #'
 #' @return `params` updated, with the counters `laplace_kernel_steps` and
@@ -416,8 +417,7 @@ laplace_loglik <- function(X, P, params){
 #'
 #' @keywords internal
 #' @noRd
-laplace_inner_update <- function(X, P, params, tol = 1e-6, tol_lambda = 1e-6,
-                                 max_cycles = 50){
+laplace_inner_update <- function(X, P, params, tol = 1e-6, max_cycles = 50){
   D <- ncol(X)
   T0 <- params$T0
   ix <- laplace_index(D, T0)
@@ -428,53 +428,41 @@ laplace_inner_update <- function(X, P, params, tol = 1e-6, tol_lambda = 1e-6,
     n_steps <<- n_steps + 1
     return(laplace_variance_step(p, ix))
   }
-  log_lambda2 <- function(p) {
-    return(log(p$post_shape_lambda2/p$post_rate_lambda2))
-  }
   vec <- function(p) {
-    return(c(log(p$post_offd_prec_cs_cov[idx]), log(p$post_rate_d_cs_cov),
-             log(p$post_rate_lambda2)))
+    return(c(log(p$post_offd_prec_cs_cov[idx]), log(p$post_rate_d_cs_cov)))
   }
   unvec <- function(p, th) {
     p$post_offd_prec_cs_cov[idx] <- exp(th[seq_len(n_off)])
-    n_b <- length(p$post_rate_d_cs_cov)
-    p$post_rate_d_cs_cov[] <- exp(th[n_off + seq_len(n_b)])
-    p$post_rate_lambda2 <- exp(th[n_off + n_b + seq_along(p$post_rate_lambda2)])
+    p$post_rate_d_cs_cov[] <- exp(th[n_off + seq_along(p$post_rate_d_cs_cov)])
     return(p)
   }
   params$P <- P
   cur <- step(laplace_kernel_step(X, P, params))
-  if (max(abs(log_lambda2(cur) - log_lambda2(params))) >= tol_lambda) {
-    el0 <- laplace_variance_elbo(cur, ix)
-    for (cycle in seq_len(max_cycles)) {
-      el_start <- el0
-      q1 <- step(cur)
-      q2 <- step(q1)
-      if (max(abs(log_lambda2(q2) - log_lambda2(q1))) < tol_lambda) {
-        cur <- q2
-        break
+  el0 <- laplace_variance_elbo(cur, ix)
+  for (cycle in seq_len(max_cycles)) {
+    el_start <- el0
+    q1 <- step(cur)
+    q2 <- step(q1)
+    t0 <- vec(cur)
+    r <- vec(q1) - t0
+    v <- vec(q2) - 2*vec(q1) + t0
+    alpha <- max(-sqrt(sum(r^2)/sum(v^2)), -100)
+    accepted <- FALSE
+    if (is.finite(alpha) && alpha < -1) {
+      ext <- step(unvec(q2, t0 - 2*alpha*r + alpha^2*v))
+      el_ext <- laplace_variance_elbo(ext, ix)
+      if (is.finite(el_ext) && el_ext >= el0 - 1e-10*abs(el0)) {
+        cur <- ext
+        el0 <- el_ext
+        accepted <- TRUE
       }
-      t0 <- vec(cur)
-      r <- vec(q1) - t0
-      v <- vec(q2) - 2*vec(q1) + t0
-      alpha <- max(-sqrt(sum(r^2)/sum(v^2)), -100)
-      accepted <- FALSE
-      if (is.finite(alpha) && alpha < -1) {
-        ext <- step(unvec(q2, t0 - 2*alpha*r + alpha^2*v))
-        el_ext <- laplace_variance_elbo(ext, ix)
-        if (is.finite(el_ext) && el_ext >= el0 - 1e-10*abs(el0)) {
-          cur <- ext
-          el0 <- el_ext
-          accepted <- TRUE
-        }
-      }
-      if (!accepted) {
-        cur <- q2
-        el0 <- laplace_variance_elbo(q2, ix)
-      }
-      if (el0 - el_start < tol*abs(el0)) {
-        break
-      }
+    }
+    if (!accepted) {
+      cur <- q2
+      el0 <- laplace_variance_elbo(q2, ix)
+    }
+    if (el0 - el_start <= tol*abs(el0)) {
+      break
     }
   }
   cur$laplace_kernel_steps <- params$laplace_kernel_steps + 1
@@ -500,10 +488,6 @@ laplace_reorder <- function(params, ord){
   params$post_offd_mean_cs_cov <- params$post_offd_mean_cs_cov[, , ord, drop = FALSE]
   params$post_offd_prec_cs_cov <- params$post_offd_prec_cs_cov[, , ord, drop = FALSE]
   params$post_mean_eta <- params$post_mean_eta[ord, , drop = FALSE]
-  if (params$laplace_lambda == "cluster") {
-    params$post_shape_lambda2 <- params$post_shape_lambda2[ord]
-    params$post_rate_lambda2 <- params$post_rate_lambda2[ord]
-  }
   return(params)
 }
 
@@ -529,7 +513,7 @@ laplace_sequential_sweep <- function(X, params, order){
   a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
   B1 <- chol_ng_expand(params$post_rate_d_cs_cov, T0, D)
   U <- params$post_offd_mean_cs_cov
-  E_lambda2 <- rep_len(params$post_shape_lambda2/params$post_rate_lambda2, T0)
+  E_lambda2 <- laplace_lambda2(params)
   E_L2 <- (a1/B1)[ix$cc]*U[ix$pos]^2 + 1/params$post_offd_prec_cs_cov[ix$pos]
   E <- array(0, c(D, D, T0))
   E[ix$pos] <- sqrt(E_lambda2[ix$cl]/E_L2)
@@ -571,41 +555,6 @@ laplace_sequential_update <- function(X, params){
 }
 
 
-#' Update of the posterior of lambda^2 in the Laplace Cholesky model
-#'
-#' `lambda^2 ~ Gamma(r0, d0)`, shared by the clusters or one per cluster.
-#' Uses `E[tau]` from the optimal `q(tau)` given the current posteriors.
-#'
-#' @param params a list of required arguments
-#'
-#' @return `params` with updated `post_shape_lambda2` and `post_rate_lambda2`
-#'
-#' @keywords internal
-#' @noRd
-laplace_lambda2_step <- function(params){
-  D <- params$D
-  T0 <- params$T0
-  a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
-  E_lambda2 <- rep_len(params$post_shape_lambda2/params$post_rate_lambda2, T0)
-  lower <- lower.tri(diag(D))
-  n_off <- D*(D - 1)/2
-  sum_tau <- vapply(1:T0, FUN = function(i) {
-    E_L2 <- laplace_E_L2(params$post_offd_mean_cs_cov[,,i],
-                         params$post_offd_prec_cs_cov[,,i], a1[i,],
-                         params$post_rate_d_cs_cov[i,])
-    return(sum(laplace_tau_moments(E_L2[lower], E_lambda2[i])$E_tau))
-  }, FUN.VALUE = numeric(1))
-  if (params$laplace_lambda == "shared") {
-    params$post_shape_lambda2 <- params$prior_shape_lambda2 + T0*n_off
-    params$post_rate_lambda2 <- params$prior_rate_lambda2 + 0.5*sum(sum_tau)
-  } else {
-    params$post_shape_lambda2 <- rep(params$prior_shape_lambda2 + n_off, T0)
-    params$post_rate_lambda2 <- params$prior_rate_lambda2 + 0.5*sum_tau
-  }
-  return(params)
-}
-
-
 #' ELBO terms of the cluster-specific model with Laplace Cholesky precisions
 #'
 #' @param X the data matrix
@@ -628,8 +577,7 @@ elbo_cs_laplace <- function(X, inverts, params){
   a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
   B1 <- params$post_rate_d_cs_cov
   L1 <- params$post_mean_eta
-  r1 <- rep_len(params$post_shape_lambda2, T0)
-  d1 <- rep_len(params$post_rate_lambda2, T0)
+  E_lambda2 <- laplace_lambda2(params)
   lower <- lower.tri(diag(D))
 
   e2 <- 0
@@ -645,18 +593,14 @@ elbo_cs_laplace <- function(X, inverts, params){
     e3 <- e3 + sum(P[,i]*(-0.5*D*log(2*pi) + 0.5*mo$E_logdet - 0.5*quad -
                             0.5*D/kr))
     tg <- gamma_terms(a0[i,], b0[i,], a1[i,], B1[i,])
-    to <- laplace_offdiag_terms(mo$E_L2[lower], H[lower], r1[i]/d1[i],
-                                digamma(r1[i]) - log(d1[i]))
+    to <- laplace_offdiag_terms(mo$E_L2[lower], H[lower], E_lambda2[i],
+                                log(E_lambda2[i]))
     e2 <- e2 - 0.5*D*log(2*pi) + 0.5*D*log(k0) + 0.5*mo$E_logdet -
       0.5*k0*(sum(d0*(mo$E_Lambda %*% d0)) + D/kr) + tg[["e_prior"]] +
       to[["e_prior"]]
     e4 <- e4 + 0.5*D*log(2*pi*exp(1)) - 0.5*D*log(kr) - 0.5*mo$E_logdet +
       tg[["entropy"]] + to[["entropy"]]
   }
-  tl <- gamma_terms(params$prior_shape_lambda2, params$prior_rate_lambda2,
-                    params$post_shape_lambda2, params$post_rate_lambda2)
-  e2 <- e2 + tl[["e_prior"]]
-  e4 <- e4 + tl[["entropy"]]
 
   return(c("e_mean_cov" = e2, "e_data" = e3, "me_var" = e4))
 }

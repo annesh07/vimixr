@@ -8,8 +8,6 @@
 #' @param variance_prior_type prior distribution for the covariance matrix; can
 #' be "IW" or "decomposed" when cluster_specific_covariance = FALSE,
 #' or can be "IW", "sparse" or "off-diagonal normal" otherwise
-#' ("sparse_diagonal", the diagonal Sparse DPMM, is used internally to start
-#' the sparse model)
 #'
 #' @return stops the code if the required list of arguments are not present
 #' @export
@@ -117,9 +115,10 @@ params_check <- function(params, fixed_variance=FALSE, covariance_type="diagonal
                  'post_scale_cs_cov', 'scaling_cov_eta'")
           }
 
-        } else if (variance_prior_type %in% c("sparse", "sparse_diagonal")){
+        } else if (variance_prior_type == "sparse"){
           if(is.null(params$prior_shape_d_cs_cov) ||
              is.null(params$prior_rate_d_cs_cov) ||
+             is.null(params$prior_var_offd_cs_cov) ||
              is.null(params$post_shape_d_cs_cov) ||
              is.null(params$post_rate_d_cs_cov) ||
              is.null(params$scaling_cov_eta)
@@ -128,8 +127,9 @@ params_check <- function(params, fixed_variance=FALSE, covariance_type="diagonal
                  cluster_specific_covariance = TRUE and
                  variance_prior_type = 'sparse' require the following
                  argument to be non-null: 'prior_shape_d_cs_cov',
-                 'prior_rate_d_cs_cov', 'post_shape_d_cs_cov',
-                 'post_rate_d_cs_cov', 'scaling_cov_eta'")
+                 'prior_rate_d_cs_cov', 'prior_var_offd_cs_cov',
+                 'post_shape_d_cs_cov', 'post_rate_d_cs_cov',
+                 'scaling_cov_eta'")
           }
 
 

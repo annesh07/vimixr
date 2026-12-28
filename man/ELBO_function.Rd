@@ -29,8 +29,7 @@ estimated clusters or is cluster specific. Default is \code{TRUE} which means it
 for the covariance when cluster_specific_covariance is \code{TRUE}.
 Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
 and can be either \code{"IW"}, \code{"sparse"} or
-\code{"off-diagonal normal"} otherwise (\code{"sparse_diagonal"}, the
-diagonal Sparse DPMM, is used internally to start the sparse model).}
+\code{"off-diagonal normal"} otherwise.}
 
 \item{X}{the data matrix}
 

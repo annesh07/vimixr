@@ -11,8 +11,7 @@
 #' for the covariance when cluster_specific_covariance is \code{TRUE}.
 #' Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
 #' and can be either \code{"IW"}, \code{"sparse"} or
-#' \code{"off-diagonal normal"} otherwise (\code{"sparse_diagonal"}, the
-#' diagonal Sparse DPMM, is used internally to start the sparse model).
+#' \code{"off-diagonal normal"} otherwise.
 #' @param X the data matrix
 #' @param inverts a list of inverses
 #' @param params a list of required arguments
@@ -395,51 +394,6 @@ CVI_update_function <- function(fixed_variance = FALSE,
           
           params$post_df_cs_cov <- nu1
           params$post_scale_cs_cov <- V1
-          params$post_mean_eta <- L1
-          params$log_prob_matrix <- Plog
-          params$P <- P
-          out <- params
-
-        } else if (variance_prior_type == "sparse_diagonal"){
-          #diagonal Sparse DPMM, used internally to start the sparse model
-          k0 <- params$scaling_cov_eta
-
-          kernel <- sparse_kernel_update(X, P, params)
-          a1 <- kernel$a1
-          B1 <- kernel$B1
-          L1 <- kernel$L1
-          RP <- Rfast::colsums(P)
-          #expectation of inverse of C0, data covariance matrix
-          inv_C0 <- 1/(B1/c(a1))
-          
-          #updating the latent probability values
-          P233 <- -0.5*mat_mult(X^2, inv_C0, transpose_B = TRUE)
-          P230 <- mat_mult(X, inv_C0*L1, transpose_B = TRUE)
-          P231 <- matrix(0, nrow = 1, ncol = T0)
-          P232 <- matrix(0, nrow = 1, ncol = T0)
-          for (i in 1:T0){
-            temp <- inv_C0[i,]
-            P231[1,i] <- -0.5*sum(L1[i,,drop=FALSE]^2 * temp)
-            P232[1,i] <- 0.5*sum(digamma(a1[1,i]) - log(B1[i,]))
-          }
-          P_const <- -0.5*D*(1/(k0 + RP))
-          #log probability matrix update
-          Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
-                                     byrow = TRUE) + P233
-
-          #log-sum-exp trick
-          Plog <- log_sum_exp(Plog)
-          P <- exp(Plog)
-          RP <- Rfast::colsums(P)
-          ord <- order(RP, decreasing = TRUE)
-          Plog <- Plog[,ord]
-          P <- P[,ord]
-          L1 <- L1[ord,]
-          a1 <- a1[1,ord, drop = FALSE]
-          B1 <- B1[ord,]
-
-          params$post_shape_d_cs_cov <- a1
-          params$post_rate_d_cs_cov <- B1
           params$post_mean_eta <- L1
           params$log_prob_matrix <- Plog
           params$P <- P

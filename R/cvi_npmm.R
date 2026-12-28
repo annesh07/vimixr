@@ -100,17 +100,17 @@
 #'    }
 #'    \item \emph{Sparse prior} (\code{"sparse"}) Cluster precision matrices
 #'    \eqn{L_k L_k^T}, with \eqn{L_k} lower triangular, independent Gamma
-#'    priors on the squared diagonal elements and Laplace priors with rate
-#'    \eqn{\lambda} on the off-diagonal elements of \eqn{L_k}, so that small
-#'    dependencies are shrunk towards 0, and a Gamma prior on \eqn{\lambda^2}.
-#'    The precisions are positive definite. We need the following additional
-#'    arguments: \describe{
+#'    priors on the squared diagonal elements and Laplace priors
+#'    \eqn{Lap(0, c_0)} on the off-diagonal elements of \eqn{L_k}. We need
+#'    the following additional arguments: \describe{
 #'      \item{\code{prior_shape_d_cs_cov}: a non-negative vector as shape
 #'            parameters for cluster-specific Gamma priors of the squared
 #'            diagonal elements}{}
 #'      \item{\code{prior_rate_d_cs_cov}: a non-negative matrix as rate
 #'            parameter for cluster-specific Gamma prior of the squared
 #'            diagonal elements}{}
+#'      \item{\code{prior_var_offd_cs_cov}: a positive scalar \eqn{c_0}, the
+#'            scale of the Laplace priors of the off-diagonal elements}{}
 #'      \item{\code{post_shape_d_cs_cov}: initial value for posterior update of
 #'            the diagonal shape parameters}{}
 #'      \item{\code{post_rate_d_cs_cov}: initial value for posterior update of
@@ -118,30 +118,6 @@
 #'      \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 #'            covariance matrix of the DP mean parameters}{}
 #'    }
-#'    If \code{prior_shape_d_cs_cov} or \code{prior_rate_d_cs_cov} is
-#'    \code{NULL}, both are set to the heuristic value of [eBa0()] for each
-#'    initialisation. Optional arguments: \describe{
-#'      \item{\code{prior_shape_lambda2}, \code{prior_rate_lambda2}: shape
-#'            and rate of the Gamma prior on \eqn{\lambda^2}. Default is 1
-#'            and \code{1/(4 D)}, i.e. a prior mean of \eqn{4D}}{}
-#'      \item{\code{laplace_lambda}: \code{"shared"} (default) for one
-#'            \eqn{\lambda} for all clusters, \code{"cluster"} for one per
-#'            cluster}{}
-#'      \item{\code{warm_start}: if \code{TRUE} (default), the model with
-#'            diagonal precisions is fitted first, with sequential updates,
-#'            and the sparse model is started from its optimum; this needs
-#'            \code{prior_shape_d_cs_cov} to be the same for all variables of
-#'            a cluster. With \code{"both"}, the sparse model is also started
-#'            from the initialisations and the fit with the largest ELBO is
-#'            returned. With \code{FALSE}, it is started from the
-#'            initialisations}{}
-#'      \item{\code{laplace_tol}: relative tolerance on the ELBO of the
-#'            updates for fixed allocations. Default is 1e-6}{}
-#'    }
-#'    For fixed allocations, the off-diagonal variances and \eqn{\lambda^2}
-#'    are updated to convergence, with SQUAREM extrapolation. Sequential
-#'    updates hold the regressions of the Cholesky factors and the variances
-#'    of their Laplace mixtures fixed during a sweep.
 #'    \item \emph{Cholesky prior} (\code{"off-diagonal normal"}) Cluster
 #'    precision matrices \eqn{L_k L_k^T}, with \eqn{L_k} lower triangular,
 #'    independent Gamma priors on the squared diagonal elements and, given
@@ -225,10 +201,6 @@
 #'   - `Iterations`: Number of iterations required for convergence
 #'   - `PCA_viz`: A PCA `[ggplot2]` plot to visualize the clustering of data based on cluster labels
 #'   - `ELBO_viz`: A line `[ggplot2]` plot to visualize the ELBO optimisation
-#'   - `Model_selection`: for the sparse model with `warm_start`, the start
-#'   (`"initialisation"` or `"diagonal optimum"`) and final ELBO of each fit
-#'   - `Empirical_Bayes_estimates`: values of the heuristic [eBa0()] for each
-#'   initialisation, when the Gamma priors of the sparse model are not given
 #'
 #'
 #' @importFrom Rfast rowsums colsums spdinv eachrow eachcol.apply Diag.fill  Diag.matrix
@@ -286,9 +258,7 @@ cvi_npmm <- function(X, variational_params,
   
   #if multi-initialisation is required
   need_random_logP <- is.null(log_prob_matrix)
-  sparse_case <- (covariance_type == "full" && !fixed_variance &&
-                    cluster_specific_covariance &&
-                    variance_prior_type[1] %in% c("sparse", "sparse_diagonal"))
+  sparse_case <- (covariance_type == "full" && !fixed_variance && cluster_specific_covariance && variance_prior_type == "sparse")
   if (is.null(update)) {
     if (sparse_case) {
       update <- "sequential"
@@ -301,45 +271,9 @@ cvi_npmm <- function(X, variational_params,
     stop("sequential updates are only implemented for the sparse ",
          "cluster-specific covariance")
   }
-  if (sparse_case && (!is.null(varargs$prior_var_offd_cs_cov) ||
-                      !is.null(varargs$post_var_offd_cs_cov))) {
-    message("'prior_var_offd_cs_cov' and 'post_var_offd_cs_cov' are not used ",
-            "by the sparse model: the off-diagonal elements of the Cholesky ",
-            "factors have Laplace priors with a Gamma prior on lambda^2 ",
-            "('prior_shape_lambda2', 'prior_rate_lambda2')")
-  }
-  sparse_chol <- sparse_case && variance_prior_type[1] == "sparse"
-  if (sparse_chol) {
-    if (is.null(varargs$prior_shape_lambda2)) {
-      varargs$prior_shape_lambda2 <- 1
-    }
-    if (is.null(varargs$prior_rate_lambda2)) {
-      varargs$prior_rate_lambda2 <- 1/(4*D)
-    }
-    varargs$laplace_lambda <- match.arg(varargs$laplace_lambda,
-                                        c("shared", "cluster"))
-  }
-  #sparse model started from the optimum of the diagonal Sparse DPMM
-  warm <- if (is.null(varargs$warm_start)) TRUE else varargs$warm_start
-  warm_start <- sparse_chol && !isFALSE(warm) &&
-    !is.null(varargs$post_shape_d_cs_cov) &&
-    !is.null(varargs$post_rate_d_cs_cov)
-  if (warm_start && !is.null(varargs$prior_shape_d_cs_cov)) {
-    a0_cs <- chol_ng_expand(varargs$prior_shape_d_cs_cov, T0, D)
-    if (any(a0_cs != a0_cs[, 1])) {
-      message("'prior_shape_d_cs_cov' differs between the variables of a ",
-              "cluster: the sparse model is started from the initialisations ",
-              "(warm_start = FALSE)")
-      warm_start <- FALSE
-    }
-  }
-  both_starts <- warm_start && identical(warm, "both")
-  if (warm_start) {
-    diag_varargs <- varargs
-    diag_varargs$post_shape_d_cs_cov <- matrix(
-      chol_ng_expand(varargs$post_shape_d_cs_cov, T0, D)[, 1], 1, T0)
-    diag_varargs$post_rate_d_cs_cov <- chol_ng_expand(
-      varargs$post_rate_d_cs_cov, T0, D)
+  if (sparse_case && !is.null(varargs$post_var_offd_cs_cov)) {
+    message("'post_var_offd_cs_cov' is not used: the off-diagonal elements ",
+            "are initialized at their prior")
   }
   if (variance_prior_type[1] == "decomposed" &&
       (!is.null(varargs$post_mean_offdiag_decomp) ||
@@ -388,90 +322,57 @@ cvi_npmm <- function(X, variational_params,
   }
   
   #wrapping the cvi function
-  fit_one <- function(config, prior_type, update_type = update,
-                      va = varargs) {
-    return(run_single(config,
-                      X = X, N = N, D = D, T0 = T0,
-                      prior_shape_alpha = prior_shape_alpha,
-                      prior_rate_alpha = prior_rate_alpha,
-                      post_shape_alpha = post_shape_alpha,
-                      post_rate_alpha = post_rate_alpha,
-                      prior_mean_eta = prior_mean_eta,
-                      post_mean_eta = post_mean_eta,
-                      fixed_variance = fixed_variance,
-                      covariance_type = covariance_type,
-                      cluster_specific_covariance = cluster_specific_covariance,
-                      variance_prior_type = prior_type,
-                      maxit = maxit,
-                      varargs = va,
-                      update = update_type,
-                      fixed_alpha = fixed_alpha))
-  }
-  #sparse model: diagonal Sparse DPMM first, then the sparse model from its
-  #optimum
   cvi_wrapper <- function(config) {
-    if (warm_start) {
-      diag_config <- config
-      diag_config$prior_shape_d_cs_cov <- matrix(
-        chol_ng_expand(config$prior_shape_d_cs_cov, T0, D)[, 1], 1, T0)
-      diag_config$prior_rate_d_cs_cov <- chol_ng_expand(
-        config$prior_rate_d_cs_cov, T0, D)
-      diag_fit <- fit_one(diag_config, "sparse_diagonal", "sequential",
-                          diag_varargs)
-      config$log_prob_matrix <- diag_fit$posterior[["log Probability matrix"]]
-      out <- fit_one(config, "sparse")
-      out$start <- "diagonal optimum"
-      return(out)
-    }
-    return(fit_one(config, variance_prior_type[1]))
+    run_single(config, 
+               X = X, N = N, D = D, T0 = T0,
+               prior_shape_alpha = prior_shape_alpha, 
+               prior_rate_alpha = prior_rate_alpha,
+               post_shape_alpha = post_shape_alpha, 
+               post_rate_alpha = post_rate_alpha,
+               prior_mean_eta = prior_mean_eta, 
+               post_mean_eta = post_mean_eta,
+               fixed_variance = fixed_variance, 
+               covariance_type = covariance_type,
+               cluster_specific_covariance = cluster_specific_covariance,
+               variance_prior_type = variance_prior_type, 
+               maxit = maxit, 
+               varargs = varargs,
+               update = update,
+               fixed_alpha = fixed_alpha)
   }
-  cold_wrapper <- function(config) {
-    out <- fit_one(config, "sparse")
-    out$start <- "initialisation"
-    return(out)
-  }
-  apply_fits <- function(inputs, FUN) {
-    if (length(inputs) > 1 && parallel &&
-        requireNamespace("pbapply", quietly = TRUE)) {
-      n_cores <- parallel::detectCores()
-      if (.Platform$OS.type == "unix") {
-        return(pbapply::pblapply(inputs, FUN, cl = n_cores))
-      }
+  # Parallel setup if requested and multi-init
+  if (effective_n_inits > 1 && parallel &&
+      requireNamespace("pbapply", quietly = TRUE)) {
+    
+    n_cores <- parallel::detectCores()
+    if (.Platform$OS.type == "unix") {
+      results <- pbapply::pblapply(configs, cvi_wrapper, cl = n_cores)
+      
+    } else {
       n_cores <- max(1, n_cores - 1)
       cl <- parallel::makeCluster(n_cores)
       on.exit(parallel::stopCluster(cl), add = TRUE)
-      parallel::clusterExport(cl, varlist = ls(environment(FUN)),
-                              envir = environment(FUN))
-      return(pbapply::pblapply(inputs, FUN, cl = cl))
+      parallel::clusterExport(cl, varlist = ls(environment()), envir = environment())
+      results <- pbapply::pblapply(configs, cvi_wrapper, cl = cl)
     }
-    return(lapply(inputs, FUN))
+    
+  } else {
+    results <- lapply(configs, cvi_wrapper)
   }
-  results <- apply_fits(configs, cvi_wrapper)
-  init_idx <- seq_along(results)
-  if (both_starts) {
-    n_warm <- length(results)
-    results <- c(results, apply_fits(configs, cold_wrapper))
-    init_idx <- rep(seq_len(n_warm), 2)
-  }
+  
 
-  # Select the initialisation (and the start) with the largest ELBO
-  final_elbos <- vapply(results, FUN = function(out) {
-    return(sum(utils::tail(out$optimisation$ELBO, 1)[[1]]))
-  }, FUN.VALUE = numeric(1))
-  best_idx <- which.max(final_elbos)
-  best_result <- results[[best_idx]]
+  # Select best based on VLL if multi-init; else just the single result
   if (effective_n_inits > 1){
-    best_result$index <- init_idx[best_idx]
+    # final_elbos <- sapply(results, 
+    #                       function(out){as.numeric(utils::tail(out$optimisation$ELBO, 1)[[1]]["e_data"])})
+    final_elbos <- vapply(results, 
+                          FUN = function(out){return(sum(utils::tail(out$optimisation$ELBO, 1)[[1]]))}, FUN.VALUE = numeric(1))
+    best_idx <- which.max(final_elbos)
+    best_result <- results[[best_idx]]
+    best_result$index <- best_idx
+  } else {
+    best_result <- results[[1]]
   }
-  if (warm_start) {
-    best_result$Model_selection <- data.frame(
-      "init" = init_idx,
-      "start" = vapply(results, FUN = function(out) {
-        return(out$start)
-      }, FUN.VALUE = character(1)),
-      "ELBO" = final_elbos)
-  }
-  best_result$start <- NULL
   # Extract data for plots
   posterior <- best_result$posterior
   optimisation <- best_result$optimisation
