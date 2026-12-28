@@ -22,7 +22,20 @@
     their SQUAREM extrapolation run in C++; the sequential allocation
     update uses matrix products by blocks of samples and updates its
     column sums to machine precision instead of recomputing them for
-    each sample.
+    each sample;
+  - cluster-specific Inverse-Wishart model (diagonal prior scale) and
+    off-diagonal normal model (prior means 0 of the off-diagonal
+    ratios): for a cluster with fewer samples n than a third of the
+    dimension, the kernel quantities and the posterior precision are
+    computed exactly from (n + 1) x (n + 1) matrices (Woodbury identity)
+    instead of D x D Cholesky factors;
+  - sparse model: the kernel and variance steps of all the clusters run
+    in one C++ call that reuses its work matrices, and the batched
+    Woodbury products of the column regressions leave out the zero
+    triangle;
+  - the D x D x T0 arrays are built and reordered in C++, and the
+    Cholesky factors, triangular inverses and products of triangular
+    matrices use Eigen in parallel when R uses the reference BLAS.
 
 ## vimixr 0.1.3
 

@@ -44,7 +44,10 @@
 <li>the Cholesky Normal-Gamma quantities with prior means of the off-diagonal ratios cost O(D^3) instead of O(D^4);</li>
 <li>the quadratic forms, scatter matrices, inverses and log-determinants computed in an update are reused by the ELBO instead of recomputed;</li>
 <li>quadratic forms of the samples and scatter matrices are computed in C++ from triangular factors, by blocks of rows, in parallel with OpenMP (<code>options(vimixr.threads = n)</code>); samples with weight below 1e-12 in a cluster are left out of its scatter matrix, as the sparse model already did;</li>
-<li>sparse model: one cross-product per cluster for the column regressions, which are solved in parallel; the variance steps and their SQUAREM extrapolation run in C++; the sequential allocation update uses matrix products by blocks of samples and updates its column sums to machine precision instead of recomputing them for each sample.</li>
+<li>sparse model: one cross-product per cluster for the column regressions, which are solved in parallel; the variance steps and their SQUAREM extrapolation run in C++; the sequential allocation update uses matrix products by blocks of samples and updates its column sums to machine precision instead of recomputing them for each sample;</li>
+<li>cluster-specific Inverse-Wishart model (diagonal prior scale) and off-diagonal normal model (prior means 0 of the off-diagonal ratios): for a cluster with fewer samples n than a third of the dimension, the kernel quantities and the posterior precision are computed exactly from (n + 1) x (n + 1) matrices (Woodbury identity) instead of D x D Cholesky factors;</li>
+<li>sparse model: the kernel and variance steps of all the clusters run in one C++ call that reuses its work matrices, and the batched Woodbury products of the column regressions leave out the zero triangle;</li>
+<li>the D x D x T0 arrays are built and reordered in C++, and the Cholesky factors, triangular inverses and products of triangular matrices use Eigen in parallel when R uses the reference BLAS.</li>
 </ul></li>
 </ul></div>
     <div class="section level2">
