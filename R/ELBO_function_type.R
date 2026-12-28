@@ -33,12 +33,13 @@ elbo_fixed_diagonal <- function(X, inverts, params){
     sum(e20) + sum(e21) + sum(e22)
 
   #the X's
-  e30 <- P * c(-0.5 * quadratic_form_diag(X, inv_C0))
-  e31 <- P * t(mat_mult_t(L21, inv_C0, X))
+  st <- kernel_cache(params, "fixed diagonal", X)
+  e30 <- P * c(-0.5 * (if (is.null(st)) global_quad(X, inv_C0) else st$quad))
+  e31 <- P * x_prod(X, inv_C0 %*% t(L21))
   e32 <- Rfast::eachrow(P, -0.5 * quadratic_form_diag(L21, inv_C0),
                               oper = "*")
   e33 <- Rfast::eachrow(P, -0.5 * sum(diag(inv_C0))/L2, oper = "*")
-  e3 <- sum(P * (-0.5 * D * log(2 * pi) + 0.5 * determinant(inv_C0, logarithm=TRUE)$modulus)) +
+  e3 <- sum(P * (-0.5 * D * log(2 * pi) + 0.5 * saved_logdet(inverts, "logdet_inv_C0", inv_C0))) +
         sum(e30) + sum(e31) + sum(e32) + sum(e33)
 
   #the variational distribution
@@ -73,8 +74,9 @@ elbo_varied_diagonal <- function(X, inverts, params){
     sum(e20) + sum(e21) + sum(e22)
 
   #the X's
-  e30 <- P * c(-0.5*(G1/G2)*Rfast::rowsums(X^2)) #alt for diag(Rfast::Tcrossprod(X,X))
-  e31 <- P*(G1/G2)*mat_mult(X, t(L21)) #alt for Rfast::Tcrossprod(X, L21)
+  x2 <- if (is.null(inverts[["x2"]])) Rfast::rowsums(X^2) else inverts[["x2"]]
+  e30 <- P * c(-0.5*(G1/G2)*x2)
+  e31 <- P*(G1/G2)*x_prod(X, t(L21))
   e32 <- Rfast::eachrow(P, -0.5*(G1/G2)*Rfast::rowsums(L21^2), oper = "*")
   e33 <- Rfast::eachrow(P, -0.5*(G1/G2)*D/L2, oper = "*")
   e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*D*(digamma(G1) - log(G2)))) + 
@@ -105,30 +107,31 @@ elbo_fixed_full <- function(X, inverts, params){
   inv_C0 <- inverts[["inv_C0"]]      #inverse of C00
   inv_C00 <- inverts[["inv_C00"]]    #inverse of C0
 
+  st <- kernel_cache(params, "fixed full", X)
+  quadX <- if (is.null(st)) global_quad(X, inv_C0) else st$quad
+  eta_logdet <- if (is.null(st)) eta_cov_logdet(L2) else st$eta_logdet
+
   #the eta's
-  L21 <- matrix(0, nrow = T0, ncol = D)
-  for (i in 1:T0){
-    L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-  }
+  L21 <- slice_rowprod(L1, L2)
   e20 <- -0.5 * quadratic_form_diag(L21, inv_C00)
-  e21 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C00)*x)})
+  e21 <- -0.5*slice_trace(L2, inv_C00)
   e22 <- mat_mult_t(Mu0, inv_C00, L21)
-  e2 <-  T0*(-D/2*log(2*pi) - 0.5*determinant(C00, logarithm = TRUE)$modulus -
+  e2 <-  T0*(-D/2*log(2*pi) - 0.5*saved_logdet(inverts, "logdet_C00", C00) -
                0.5*mat_mult_t(Mu0, inv_C00, Mu0)) +
     sum(e20) + sum(e21) + sum(e22)
 
   #the X's
-  e30 <- P * c(-0.5 * quadratic_form_diag(X, inv_C0))
-  e31 <- P*t(mat_mult_t(L21, inv_C0, X))
+  e30 <- P * c(-0.5 * quadX)
+  e31 <- P*x_prod(X, inv_C0 %*% t(L21))
   e32 <- Rfast::eachrow(P, -0.5 * quadratic_form_diag(L21, inv_C0),
                               oper = "*")
-  e33 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
+  e33 <- -0.5*slice_trace(L2, inv_C0)
   e34 <- P*matrix(e33, nrow = N, ncol = T0, byrow=TRUE)
-  e3 <- N*(-0.5*D*log(2*pi) + 0.5*determinant(inv_C0, logarithm = TRUE)$modulus) +
+  e3 <- N*(-0.5*D*log(2*pi) + 0.5*saved_logdet(inverts, "logdet_inv_C0", inv_C0)) +
     sum(e30) + sum(e31) + sum(e32) + sum(e34)
 
   #the variational distribution
-  e42 <- apply(L2, 3,function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})
+  e42 <- -0.5*eta_logdet
   e4 <- sum(e42) - 0.5*D*T0*(log(2*pi)+1)
 
   return(c("e_mean"=e2, "e_data"=e3, "me_var"=-e4))
@@ -152,48 +155,50 @@ elbo_varied_IW_full <- function(X, inverts, params){
   inv_V0 <- inverts[["inv_V0"]]      #inverse of V0
 
   inv_C0 <- nu*V           #expected inverse of C0; covariance matrix of data
+  st <- kernel_cache(params, "IW global", X)
+  quadX <- if (is.null(st)) global_quad(X, inv_C0) else st$quad
+  eta_logdet <- if (is.null(st)) eta_cov_logdet(L2) else st$eta_logdet
+  logdet_V <- if (is.null(st)) {
+    c(determinant(V, logarithm = TRUE)$modulus)
+  } else st$logdet_V
 
   #the eta's
-  L21 <- matrix(0, nrow = T0, ncol = D)
-  for (i in 1:T0){
-    L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-  }
+  L21 <- slice_rowprod(L1, L2)
   e20 <- -0.5 * quadratic_form_diag(L21, inv_C00)
-  e21 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C00) * x)})
+  e21 <- -0.5*slice_trace(L2, inv_C00)
   e22 <- mat_mult_t(Mu0, inv_C00, L21)
-  e2 <-  T0*(-D/2*log(2*pi) - 0.5*determinant(C00, logarithm = TRUE)$modulus -
+  e2 <-  T0*(-D/2*log(2*pi) - 0.5*saved_logdet(inverts, "logdet_C00", C00) -
                0.5*mat_mult_t(Mu0, inv_C00, Mu0)) +
     sum(e20) + sum(e21) + sum(e22)
 
   #the X's
-  e30 <- P*c(-0.5 * quadratic_form_diag(X, inv_C0))
-  e31 <- P*t(mat_mult_t(L21, inv_C0, X))
+  e30 <- P*c(-0.5 * quadX)
+  e31 <- P*x_prod(X, inv_C0 %*% t(L21))
   e32 <- Rfast::eachrow(P, -0.5 * quadratic_form_diag(L21, inv_C0),
                               oper = "*")
-  e33 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
+  e33 <- -0.5*slice_trace(L2, inv_C0)
   e34 <- Rfast::eachrow(P, e33, oper = "*")
   e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
                                          D*log(2) +
-                                         determinant(V, logarithm = TRUE)$modulus))) +
+                                         logdet_V))) +
    sum(e30) + sum(e31) + sum(e32) + sum(e34)
 
   #the C0
   e4 <- -0.5*nu0*D*log(2) - 0.25*D*(D-1)*log(pi) -
     sum(lgamma(0.5*(nu0 + 1 - c(1:D)))) +
-    0.5*nu0*determinant(inv_V0, logarithm = TRUE)$modulus +
+    0.5*nu0*saved_logdet(inverts, "logdet_inv_V0", inv_V0) +
     0.5*(nu0 + D + 1)*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
-                         D*log(2) + determinant(V, logarithm = TRUE)$modulus) -
+                         D*log(2) + logdet_V) -
     0.5*sum(t(inv_V0) * inv_C0)
 
   #the variationa distributions
-  e52 <- sum(apply(L2, 3,
-                   function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})) -
+  e52 <- sum(-0.5*eta_logdet) -
    0.5*D*T0*(log(2*pi)+1)
   e53 <- -0.5*nu*D*log(2) - 0.25*D*(D-1)*log(pi) -
     sum(lgamma(0.5*(nu + 1 - c(1:D)))) -
-    0.5*nu*determinant(V, logarithm = TRUE)$modulus +
+    0.5*nu*logdet_V +
     0.5*(nu + D + 1)*(sum(digamma(0.5*(nu + 1 - c(1:D)))) +
-                        D*log(2) + determinant(V, logarithm = TRUE)$modulus) -
+                        D*log(2) + logdet_V) -
     0.5*nu*D
   e5 <- e52 + e53
 
@@ -213,101 +218,79 @@ elbo_varied_decomposed_full <- function(X, inverts, params){
   C00 <- params$prior_cov_eta
   inv_C00 <- inverts[["inv_C00"]]    #inverse of C00
 
-  mo <- chol_ng_moments(M, a1, b1, mu0 = params$prior_mean_offdiag_decomp,
-                        c0 = params$prior_var_offdiag_decomp)
-  te <- chol_ng_terms(params$prior_shape_diag_decomp,
-                      params$prior_rate_diag_decomp,
-                      params$prior_var_offdiag_decomp, a1, b1, M, mo)
+  st <- kernel_cache(params, "decomposed", X)
+  if (is.null(st)) {
+    st <- decomposed_kernel_stats(X, params)
+  }
+  eta_logdet <- if (is.null(st$eta_logdet)) eta_cov_logdet(L2) else
+    st$eta_logdet
   #expected inverse of C0; covariance matrix of data
-  inv_C0 <- mo$E_Lambda
+  inv_C0 <- st$inv_C0
 
   #the eta's
-  L21 <- matrix(0, nrow = T0, ncol = D)
-  for (i in 1:T0){
-    L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-  }
+  L21 <- slice_rowprod(L1, L2)
   e20 <- -0.5 * quadratic_form_diag(L21, inv_C00)
-  e21 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C00) * x)})
+  e21 <- -0.5*slice_trace(L2, inv_C00)
   e22 <- mat_mult_t(Mu0, inv_C00, L21)
-  e2 <-  T0*(-D/2*log(2*pi) - 0.5*determinant(C00, logarithm = TRUE)$modulus -
+  e2 <-  T0*(-D/2*log(2*pi) - 0.5*saved_logdet(inverts, "logdet_C00", C00) -
                0.5*mat_mult_t(Mu0, inv_C00, Mu0)) +
     sum(e20) + sum(e21) + sum(e22)
 
   #the X's
-  e30 <- P * c(-0.5 * quadratic_form_diag(X, inv_C0))
-  e31 <- P*t(mat_mult_t(L21, inv_C0, X))
+  e30 <- P * c(-0.5 * st$quad)
+  e31 <- P*x_prod(X, inv_C0 %*% t(L21))
   e32 <- Rfast::eachrow(P, -0.5 * quadratic_form_diag(L21, inv_C0),
                               oper = "*")
-  e33 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0) * x)})
+  e33 <- -0.5*slice_trace(L2, inv_C0)
   e34 <- Rfast::eachrow(P, e33, oper = "*")
-  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*mo$E_logdet)) + sum(e30) +
+  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*st$E_logdet)) + sum(e30) +
     sum(e31) + sum(e32) + sum(e34)
 
   #the variational distributions
-  e52 <- sum(apply(L2, 3,
-                   function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})) -
+  e52 <- sum(-0.5*eta_logdet) -
     0.5*D*T0*(log(2*pi)+1)
 
-  return(c("e_mean"=e2, "e_data"=e3, "e_cov"=te[["e_prior"]],
-           "me_var"=te[["entropy"]] - e52))
+  return(c("e_mean"=e2, "e_data"=e3, "e_cov"=st$e_prior,
+           "me_var"=st$entropy - e52))
 }
 
 elbo_cs_IW <- function(X, inverts, params){
   N <- params$N
   D <- params$D
   T0 <- params$T0
-  Mu0 <- params$prior_mean_eta
   P <- params$P
   RP <- Rfast::colsums(P)
-  L1 <- params$post_mean_eta
   nu0 <- params$prior_df_cs_cov
   V0 <- params$prior_scale_cs_cov
   nu1 <- params$post_df_cs_cov
-  V1 <- params$post_scale_cs_cov
   k0 <- params$scaling_cov_eta
 
-  V1_inv <- array(apply(V1, 3, function(x){Rfast::spdinv(x)}), dim = dim(V1))
-  #expectation of inverse of data covariance matrix
-  inv_C0 <- sweep_3D(V1_inv, nu1, c(D, D, T0))
-  E_log_C0_1 <- apply(nu1, 2, function(x){sum(digamma(0.5*(x + 1 - c(1:D))))})
-  E_log_C0_2 <- apply(V1_inv, 3, function(x){D*log(2) +
-      determinant(x, logarithm = TRUE)$modulus})
+  st <- kernel_cache(params, "IW cluster-specific", X)
+  if (is.null(st)) {
+    st <- iw_cs_kernel_stats(X, params)
+  }
   #expectation of log-determinant of inverse of data covariance matrix
-  E_log_C0 <- matrix((E_log_C0_1 + E_log_C0_2), nrow = 1, ncol = T0)
-  #covariance parameter of eta's
-  L2 <- sweep_3D(V1, 1/(nu1*(k0 + RP)), c(D, D, T0))
+  E_log_C0 <- matrix(st$E_log_C0, nrow = 1, ncol = T0)
 
   #the eta_i's and C0_i's
-  e20 <- rep(0, T0)
-  e21 <- rep(0, T0)
-  e30 <- matrix(0, nrow = N, ncol = T0) #for data
-  e31 <- matrix(0, nrow = N, ncol = T0) #for data
-  for (i in 1:T0){
-    temp <- inv_C0[,,i]
-    e20[i] <- -(k0/2)*mat_mult_t(L1[i,,drop=FALSE], temp,
-                                   L1[i,,drop=FALSE])
-    e21[i] <- k0*mat_mult_t(L1[i,,drop=FALSE], temp, Mu0)
-    #for data
-    e30[,i] <- -0.5*quadratic_form_diag(X, temp)
-    e31[,i] <- mat_mult_t(L1[i,,drop=FALSE], temp, X)
-  }
-  e22 <- apply(inv_C0, 3, function(x){-(k0/2)*mat_mult_t(Mu0,x, Mu0)})
-  e23 <- apply(inv_C0, 3, function(x){-0.5*sum(t(V0)*x)})
+  e20 <- -(k0/2)*st$mLm
+  e21 <- k0*st$mLmu
+  e22 <- -(k0/2)*st$muLmu
+  e23 <- -0.5*st$trV0L
   e2 <- -0.5*D*T0*(log(2*pi)-log(k0)) + 0.5*(nu0 + D + 2)*sum(E_log_C0) + sum(e20) -
     (k0/2)*D*sum(1/(k0 + RP)) + sum(e21) + sum(e22) - 0.5*T0*nu0*D*log(2) -
     T0*(0.25*D*(D-1)*log(pi) + sum(lgamma(0.5*(nu0 + 1 - c(1:D))))) +
-    0.5*T0*nu0*determinant(V0, logarithm = TRUE)$modulus + sum(e23)
+    0.5*T0*nu0*saved_logdet(inverts, "logdet_V0", V0) + sum(e23)
 
-  #the data x_n's
-  e3 <- -N*0.5*D*log(2*pi) + sum(RP*0.5*E_log_C0) + sum(P*e30) + sum(P*e31) +
-    sum(RP*e20)/k0 - 0.5*D*sum(RP/(k0 + RP))
+  #the data x_n's: -(x - m)' E[C0^{-1}] (x - m)/2 for each cluster
+  e3 <- -N*0.5*D*log(2*pi) + sum(RP*0.5*E_log_C0) - 0.5*sum(P*st$quad) -
+    0.5*D*sum(RP/(k0 + RP))
 
   #the variationa distributions
-  #e420 <- apply(L2, 3, function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})
   e420 <- 0.5*D*log(k0 + RP) + 0.5*c(E_log_C0)
   e421 <- apply(nu1, 2, function(x){-0.25*D*(D-1)*log(pi) -
       sum(lgamma(0.5*(x + 1 - c(1:D))))})
-  e422 <- apply(V1, 3, function(x){determinant(x, logarithm = TRUE)$modulus})
+  e422 <- st$logdet_V1
   e4 <- -0.5*D*T0*log(2*pi) + sum(e420) - 0.5*D*T0 - 0.5*D*log(2)*sum(nu1) +
     sum(e421) + 0.5*sum(nu1*e422) + 0.5*sum((nu1 + D + 1)*E_log_C0) -
     0.5*D*sum(nu1)
@@ -315,3 +298,50 @@ elbo_cs_IW <- function(X, inverts, params){
   return(c("e_mean_cov"=e2, "e_data"=e3, "me_var"=-e4))
 }
 
+
+#' Kernel quantities of the cluster-specific Inverse-Wishart model
+#'
+#' @param X the data matrix
+#' @param params a list of required arguments
+#'
+#' @return a list with `model`, the quadratic forms `quad` (N x T0) of the
+#' samples around the cluster means under the expected precisions, and by
+#' cluster `E_log_C0`, `logdet_V1`, `mLm`, `mLmu`, `muLmu` (quadratic forms of
+#' the means and of the prior mean) and `trV0L` (trace of the prior scale
+#' times the expected precision)
+#'
+#' @keywords internal
+#' @noRd
+iw_cs_kernel_stats <- function(X, params){
+  D <- params$D
+  T0 <- params$T0
+  Mu0 <- c(params$prior_mean_eta)
+  V0 <- params$prior_scale_cs_cov
+  nu1 <- c(params$post_df_cs_cov)
+  V1 <- params$post_scale_cs_cov
+  L1 <- params$post_mean_eta
+  quad <- matrix(0, nrow(X), T0)
+  E_log_C0 <- logdet_V1 <- mLm <- mLmu <- muLmu <- trV0L <- numeric(T0)
+  for (i in 1:T0){
+    sp <- spd_inverse(V1[,,i])
+    inv_C0 <- nu1[i]*sp$inv
+    Gi <- tryCatch(lower_factor(inv_C0), error = function(e) NULL)
+    quad[, i] <- if (is.null(Gi)) {
+      quad_dense(X, L1[i,], inv_C0)
+    } else {
+      quad_forms(X, L1[i, , drop = FALSE], Gi)
+    }
+    logdet_V1[i] <- sp$logdet
+    E_log_C0[i] <- sum(digamma(0.5*(nu1[i] + 1 - c(1:D)))) + D*log(2) -
+      sp$logdet
+    Lm <- c(inv_C0 %*% L1[i,])
+    mLm[i] <- sum(L1[i,]*Lm)
+    mLmu[i] <- sum(Mu0*Lm)
+    muLmu[i] <- sum(Mu0*(inv_C0 %*% Mu0))
+    trV0L[i] <- sum(V0*inv_C0)
+  }
+  return(list("model" = "IW cluster-specific",
+              "quad" = quad, "E_log_C0" = E_log_C0,
+              "logdet_V1" = logdet_V1, "mLm" = mLm, "mLmu" = mLmu,
+              "muLmu" = muLmu, "trV0L" = trV0L))
+}

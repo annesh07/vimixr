@@ -45,32 +45,7 @@ laplace_kernel_update <- function(Z, R, a0, b0, E){
 #' @keywords internal
 #' @noRd
 laplace_column_solve <- function(Z, E){
-  n <- nrow(Z)
-  D <- ncol(Z)
-  U <- matrix(0, D, D)
-  q <- Rfast::colsums(Z^2)
-  for (d in seq_len(D - 1)) {
-    idx <- (d + 1):D
-    Zd <- Z[, idx, drop = FALSE]
-    s <- c(crossprod(Zd, Z[, d]))
-    e <- E[idx, d]
-    if (length(idx) <= n) {
-      A <- crossprod(Zd)
-      diag(A) <- diag(A) + e
-      Rc <- chol(A)
-      u <- -backsolve(Rc, forwardsolve(t(Rc), s))
-    } else {
-      w <- 1/e
-      Zw <- Zd*rep(sqrt(w), each = n)
-      K <- tcrossprod(Zw)
-      diag(K) <- diag(K) + 1
-      ws <- w*s
-      u <- -(ws - w*c(crossprod(Zd, solve(K, Zd %*% ws))))
-    }
-    U[idx, d] <- u
-    q[d] <- q[d] + sum(u*s)
-  }
-  return(list("U" = U, "q" = q))
+  return(laplace_column_solve_cpp(Z, E, vmx_threads(), vmx_blas()))
 }
 
 
@@ -224,6 +199,7 @@ laplace_kernel_step <- function(X, P, params){
   H1 <- params$post_offd_prec_cs_cov
   E_lambda2 <- laplace_lambda2(params)
   RP <- Rfast::colsums(P)
+  SX <- t_prod(P, X)
   L1 <- matrix(0, T0, D)
   Q1 <- matrix(0, T0, D)
   S1 <- matrix(0, T0, D)
@@ -232,8 +208,7 @@ laplace_kernel_step <- function(X, P, params){
     E_L2 <- laplace_E_L2(U1[,,i], H1[,,i], a1[i,], B1[i,])
     E <- matrix(0, D, D)
     E[lower] <- laplace_tau_moments(E_L2[lower], E_lambda2[i])$E_inv_tau
-    L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/
-      (k0 + RP[i])
+    L1[i,] <- (Mu0*k0 + SX[i,])/(k0 + RP[i])
     Xc <- sweep(X, 2, L1[i,])
     #samples with weights below 1e-12 are left out of the scatter matrix
     keep <- P[,i] > 1e-12
@@ -254,6 +229,7 @@ laplace_kernel_step <- function(X, P, params){
   params$post_mean_eta <- L1
   params$post_quad_cs_cov <- Q1
   params$post_scatter_diag_cs_cov <- S1
+  params$.cache <- NULL
   return(params)
 }
 
@@ -332,6 +308,7 @@ laplace_variance_step <- function(params,
   B1 <- b0 + 0.5*(params$post_quad_cs_cov + laplace_group_sums(E*U2, ix, "col"))
   params$post_offd_prec_cs_cov[ix$pos] <- H
   params$post_rate_d_cs_cov <- B1
+  params$.cache <- NULL
   return(params)
 }
 
@@ -379,23 +356,71 @@ laplace_variance_elbo <- function(params,
 #'
 #' @keywords internal
 #' @noRd
-laplace_loglik <- function(X, P, params){
-  N <- nrow(X)
+laplace_loglik <- function(X, P, params, st = laplace_kernel_stats(X, params)){
   D <- ncol(X)
-  T0 <- params$T0
-  k0 <- params$scaling_cov_eta
-  a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
   RP <- Rfast::colsums(P)
-  loglik <- matrix(0, N, T0)
+  return(-0.5*st$quad + rep(-0.5*D*log(2*pi) + 0.5*st$logdet -
+                              0.5*D/(params$scaling_cov_eta + RP),
+                            each = nrow(X)))
+}
+
+
+#' Kernel quantities of the cluster-specific Laplace Cholesky model
+#'
+#' The expected precision of cluster `k` is `G_k G_k' + diag(v_k)` with
+#' `G_k = B_k diag(sqrt(E[psi_k]))` lower triangular (`B_k` unit lower
+#' triangular with the off-diagonal means) and `v_k` the row sums of the
+#' variances of the off-diagonal elements, so the quadratic forms of the
+#' samples need no D x D product.
+#'
+#' @param X the data matrix
+#' @param params a list of required arguments
+#'
+#' @return a list with `model`, `quad` (N x T0), and by cluster `logdet`
+#' (expected log-determinant), `dLd` (quadratic form of the mean around the
+#' prior mean), and the prior and entropy terms `e_prior` and `entropy` of
+#' the precision
+#'
+#' @keywords internal
+#' @noRd
+laplace_kernel_stats <- function(X, params){
+  D <- params$D
+  T0 <- params$T0
+  Mu0 <- c(params$prior_mean_eta)
+  a0 <- chol_ng_expand(params$prior_shape_d_cs_cov, T0, D)
+  b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
+  a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
+  B1 <- params$post_rate_d_cs_cov
+  L1 <- params$post_mean_eta
+  E_lambda2 <- laplace_lambda2(params)
+  lower <- lower.tri(diag(D))
+  quad <- matrix(0, nrow(X), T0)
+  logdet <- dLd <- e_prior <- entropy <- numeric(T0)
   for (i in 1:T0){
-    mo <- laplace_moments(params$post_offd_mean_cs_cov[,,i],
-                          params$post_offd_prec_cs_cov[,,i], a1[i,],
-                          params$post_rate_d_cs_cov[i,])
-    Xc <- sweep(X, 2, params$post_mean_eta[i,])
-    loglik[,i] <- -0.5*D*log(2*pi) + 0.5*mo$E_logdet -
-      0.5*Rfast::rowsums((Xc %*% mo$E_Lambda)*Xc) - 0.5*D/(k0 + RP[i])
+    U <- params$post_offd_mean_cs_cov[,,i]
+    H <- params$post_offd_prec_cs_cov[,,i]
+    E_psi <- a1[i,]/B1[i,]
+    Bm <- U
+    Bm[!lower] <- 0
+    diag(Bm) <- 1
+    Gi <- Bm*rep(sqrt(E_psi), each = D)
+    inv_H <- matrix(0, D, D)
+    inv_H[lower] <- 1/H[lower]
+    v <- Rfast::rowsums(inv_H)
+    d0 <- L1[i,] - Mu0
+    quad[, i] <- quad_forms(X, L1[i, , drop = FALSE], Gi, matrix(v, 1))
+    dLd[i] <- sum(crossprod(Gi, d0)^2) + sum(v*d0^2)
+    logdet[i] <- sum(digamma(a1[i,]) - log(B1[i,]))
+    E_L2 <- (U^2*rep(E_psi, each = D))[lower] + inv_H[lower]
+    tg <- gamma_terms(a0[i,], b0[i,], a1[i,], B1[i,])
+    to <- laplace_offdiag_terms(E_L2, H[lower], E_lambda2[i],
+                                log(E_lambda2[i]))
+    e_prior[i] <- tg[["e_prior"]] + to[["e_prior"]]
+    entropy[i] <- tg[["entropy"]] + to[["entropy"]]
   }
-  return(loglik)
+  return(list("model" = "sparse", "quad" = quad,
+              "logdet" = logdet, "dLd" = dLd, "e_prior" = e_prior,
+              "entropy" = entropy))
 }
 
 
@@ -420,53 +445,33 @@ laplace_loglik <- function(X, P, params){
 laplace_inner_update <- function(X, P, params, tol = 1e-6, max_cycles = 50){
   D <- ncol(X)
   T0 <- params$T0
-  ix <- laplace_index(D, T0)
-  idx <- ix$pos
-  n_off <- length(idx)
-  n_steps <- 0
-  step <- function(p) {
-    n_steps <<- n_steps + 1
-    return(laplace_variance_step(p, ix))
-  }
-  vec <- function(p) {
-    return(c(log(p$post_offd_prec_cs_cov[idx]), log(p$post_rate_d_cs_cov)))
-  }
-  unvec <- function(p, th) {
-    p$post_offd_prec_cs_cov[idx] <- exp(th[seq_len(n_off)])
-    p$post_rate_d_cs_cov[] <- exp(th[n_off + seq_along(p$post_rate_d_cs_cov)])
-    return(p)
-  }
   params$P <- P
-  cur <- step(laplace_kernel_step(X, P, params))
-  el0 <- laplace_variance_elbo(cur, ix)
-  for (cycle in seq_len(max_cycles)) {
-    el_start <- el0
-    q1 <- step(cur)
-    q2 <- step(q1)
-    t0 <- vec(cur)
-    r <- vec(q1) - t0
-    v <- vec(q2) - 2*vec(q1) + t0
-    alpha <- max(-sqrt(sum(r^2)/sum(v^2)), -100)
-    accepted <- FALSE
-    if (is.finite(alpha) && alpha < -1) {
-      ext <- step(unvec(q2, t0 - 2*alpha*r + alpha^2*v))
-      el_ext <- laplace_variance_elbo(ext, ix)
-      if (is.finite(el_ext) && el_ext >= el0 - 1e-10*abs(el0)) {
-        cur <- ext
-        el0 <- el_ext
-        accepted <- TRUE
-      }
-    }
-    if (!accepted) {
-      cur <- q2
-      el0 <- laplace_variance_elbo(q2, ix)
-    }
-    if (el0 - el_start <= tol*abs(el0)) {
-      break
-    }
-  }
+  cur <- laplace_kernel_step(X, P, params)
+  #the variance steps, the SQUAREM cycles and the stopping rule run in C++:
+  #the same algorithm as laplace_variance_step() and laplace_variance_elbo()
+  a0 <- chol_ng_expand(cur$prior_shape_d_cs_cov, T0, D)
+  b0 <- chol_ng_expand(cur$prior_rate_d_cs_cov, T0, D)
+  a1 <- chol_ng_expand(cur$post_shape_d_cs_cov, T0, D)
+  RP <- Rfast::colsums(P)
+  lam <- laplace_lambda2(cur)
+  n_off <- D*(D - 1)/2
+  psi1 <- digamma(a1)
+  elbo_const <- sum(0.5*RP*psi1) +
+    sum(a0*log(b0) - lgamma(a0) + (a0 - 1)*psi1 + a1 + lgamma(a1) +
+          (1 - a1)*psi1) +
+    sum(n_off*(log(lam) - log(2) - 0.5*log(lam))) +
+    0.5*n_off*T0*log(2*pi*exp(1))
+  res <- laplace_variance_loop_cpp(cur$post_offd_mean_cs_cov,
+                                   cur$post_offd_prec_cs_cov,
+                                   cur$post_rate_d_cs_cov, a1, b0, a0,
+                                   cur$post_quad_cs_cov,
+                                   cur$post_scatter_diag_cs_cov, lam, RP,
+                                   elbo_const, tol, max_cycles, vmx_threads())
+  cur$post_offd_prec_cs_cov <- res$H
+  cur$post_rate_d_cs_cov <- res$B1
+  cur$.cache <- NULL
   cur$laplace_kernel_steps <- params$laplace_kernel_steps + 1
-  cur$laplace_variance_steps <- params$laplace_variance_steps + n_steps
+  cur$laplace_variance_steps <- params$laplace_variance_steps + res$steps
   return(cur)
 }
 
@@ -488,6 +493,9 @@ laplace_reorder <- function(params, ord){
   params$post_offd_mean_cs_cov <- params$post_offd_mean_cs_cov[, , ord, drop = FALSE]
   params$post_offd_prec_cs_cov <- params$post_offd_prec_cs_cov[, , ord, drop = FALSE]
   params$post_mean_eta <- params$post_mean_eta[ord, , drop = FALSE]
+  if (!is.null(params$.cache)) {
+    params$.cache <- reorder_kernel_stats(params$.cache, ord)
+  }
   return(params)
 }
 
@@ -522,7 +530,8 @@ laplace_sequential_sweep <- function(X, params, order){
                                     chol_ng_expand(params$prior_shape_d_cs_cov, T0, D),
                                     chol_ng_expand(params$prior_rate_d_cs_cov, T0, D),
                                     U, E, params$scaling_cov_eta,
-                                    am$mean, am$var, order - 1L)
+                                    am$mean, am$var, order - 1L,
+                                    vmx_threads(), vmx_blas())
   P <- pmax(P, 1e-300)
   return(P/Rfast::rowsums(P))
 }
@@ -567,40 +576,21 @@ laplace_sequential_update <- function(X, params){
 #' @noRd
 elbo_cs_laplace <- function(X, inverts, params){
   D <- params$D
-  T0 <- params$T0
-  Mu0 <- c(params$prior_mean_eta)
   P <- params$P
   RP <- Rfast::colsums(P)
   k0 <- params$scaling_cov_eta
-  a0 <- chol_ng_expand(params$prior_shape_d_cs_cov, T0, D)
-  b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
-  a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)
-  B1 <- params$post_rate_d_cs_cov
-  L1 <- params$post_mean_eta
-  E_lambda2 <- laplace_lambda2(params)
-  lower <- lower.tri(diag(D))
-
-  e2 <- 0
-  e3 <- 0
-  e4 <- 0
-  for (i in 1:T0){
-    kr <- k0 + RP[i]
-    H <- params$post_offd_prec_cs_cov[,,i]
-    mo <- laplace_moments(params$post_offd_mean_cs_cov[,,i], H, a1[i,], B1[i,])
-    Xc <- sweep(X, 2, L1[i,])
-    d0 <- L1[i,] - Mu0
-    quad <- Rfast::rowsums((Xc %*% mo$E_Lambda)*Xc)
-    e3 <- e3 + sum(P[,i]*(-0.5*D*log(2*pi) + 0.5*mo$E_logdet - 0.5*quad -
-                            0.5*D/kr))
-    tg <- gamma_terms(a0[i,], b0[i,], a1[i,], B1[i,])
-    to <- laplace_offdiag_terms(mo$E_L2[lower], H[lower], E_lambda2[i],
-                                log(E_lambda2[i]))
-    e2 <- e2 - 0.5*D*log(2*pi) + 0.5*D*log(k0) + 0.5*mo$E_logdet -
-      0.5*k0*(sum(d0*(mo$E_Lambda %*% d0)) + D/kr) + tg[["e_prior"]] +
-      to[["e_prior"]]
-    e4 <- e4 + 0.5*D*log(2*pi*exp(1)) - 0.5*D*log(kr) - 0.5*mo$E_logdet +
-      tg[["entropy"]] + to[["entropy"]]
+  st <- kernel_cache(params, "sparse", X)
+  if (is.null(st)) {
+    st <- laplace_kernel_stats(X, params)
   }
+  kr <- k0 + RP
+
+  e3 <- sum(RP*(-0.5*D*log(2*pi) + 0.5*st$logdet - 0.5*D/kr)) -
+    0.5*sum(P*st$quad)
+  e2 <- sum(-0.5*D*log(2*pi) + 0.5*D*log(k0) + 0.5*st$logdet -
+              0.5*k0*(st$dLd + D/kr) + st$e_prior)
+  e4 <- sum(0.5*D*log(2*pi*exp(1)) - 0.5*D*log(kr) - 0.5*st$logdet +
+              st$entropy)
 
   return(c("e_mean_cov" = e2, "e_data" = e3, "me_var" = e4))
 }

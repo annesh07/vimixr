@@ -258,6 +258,18 @@ covariance matrix of the DP mean parameters}{}
 }
 }
 }
+\section{Computation}{
+
+The heaviest steps (the quadratic forms of the samples under each cluster,
+the scatter matrices, the column regressions and variance steps of the
+sparse model, and its sequential allocation update) run in C++ with
+OpenMP threads: by default as many as the physical cores, or the number
+set with \code{options(vimixr.threads = n)}. The other matrix operations use the
+BLAS and LAPACK libraries of R: for large dimensions an optimised BLAS
+(such as OpenBLAS or MKL) makes them much faster than the reference BLAS
+that R uses by default on Windows.
+}
+
 \examples{
 
 X <- rbind(matrix(rnorm(100, m=0, sd=0.5), ncol=2),

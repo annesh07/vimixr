@@ -21,6 +21,99 @@ cum_clustprop_var <- function(P1) {
     .Call(`_vimixr_cum_clustprop_var`, P1)
 }
 
+#' Quadratic forms of the rows of X under each cluster
+#'
+#' Q[n, k] = |(x_n - m_k)' G_k|^2 + sum_j v[k, j] (x_nj - m_kj)^2, with G_k the
+#' lower triangle of G[, , k], so that E[Lambda_k] = G_k G_k' + diag(v[k, ]).
+#'
+#' @param X data (N x D)
+#' @param M means (T0 x D)
+#' @param G lower triangular factors (D x D x T0, as a vector)
+#' @param V diagonal terms (T0 x D), or a 0 x 0 matrix for none
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
+#' @noRd
+quad_forms_cpp <- function(X, M, G, V, threads, blas) {
+    .Call(`_vimixr_quad_forms_cpp`, X, M, G, V, threads, blas)
+}
+
+#' Weighted scatter matrix of the rows of X around m
+#'
+#' S = sum over the rows with w_n > thr of w_n (x_n - m)(x_n - m)'.
+#'
+#' @param X data (N x D)
+#' @param w weights (length N)
+#' @param m centre (length D)
+#' @param thr weights at or below thr are left out
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
+#' @noRd
+weighted_scatter_cpp <- function(X, w, m, thr, threads, blas) {
+    .Call(`_vimixr_weighted_scatter_cpp`, X, w, m, thr, threads, blas)
+}
+
+#' Cross-product Z'Z of a matrix, in parallel by blocks of rows
+#'
+#' @param Z matrix (n x D)
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
+#' @noRd
+crossprod_cpp <- function(Z, threads, blas) {
+    .Call(`_vimixr_crossprod_cpp`, Z, threads, blas)
+}
+
+#' Product of a large matrix with a small one, without copying the large one
+#'
+#' @param A matrix (n x p), or (p x n) when transA is TRUE
+#' @param B matrix (p x m)
+#' @param transA use t(A)
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
+#' @noRd
+prod_cpp <- function(A, B, transA, threads, blas) {
+    .Call(`_vimixr_prod_cpp`, A, B, transA, threads, blas)
+}
+
+#' Row vectors times the slices of an array
+#'
+#' out[k, ] = L1[k, ] %*% L2[, , k]
+#'
+#' @param L1 matrix (T0 x D)
+#' @param L2 array (D x D x T0, as a vector)
+#' @param threads number of threads
+#' @noRd
+slice_rowprod_cpp <- function(L1, L2, threads) {
+    .Call(`_vimixr_slice_rowprod_cpp`, L1, L2, threads)
+}
+
+#' sum(t(A) * L2[, , k]) for each slice k of an array
+#'
+#' @param L2 array (D x D x T0, as a vector)
+#' @param At t(A) (D x D)
+#' @param threads number of threads
+#' @noRd
+slice_dot_cpp <- function(L2, At, threads) {
+    .Call(`_vimixr_slice_dot_cpp`, L2, At, threads)
+}
+
+#' Means of the off-diagonal ratios of the Laplace Cholesky kernels
+#'
+#' For each column d, with idx = (d + 1):D, s = Z[, idx]' Z[, d] and
+#' e = E[idx, d]: U[idx, d] = -(Z[, idx]' Z[, idx] + diag(e))^{-1} s and
+#' q[d] = |Z[, d]|^2 + U[idx, d]' s. The system is solved by Cholesky when
+#' it has at most n = nrow(Z) unknowns, and through the n x n Woodbury
+#' system otherwise.
+#'
+#' @param Z weighted and centred data (n x D)
+#' @param E precisions E[1/tau] of the Laplace mixing variances (D x D)
+#' @param threads number of threads
+#' @param blas use R's BLAS and LAPACK for the Cholesky systems instead of
+#' Eigen
+#' @noRd
+laplace_column_solve_cpp <- function(Z, E, threads, blas) {
+    .Call(`_vimixr_laplace_column_solve_cpp`, Z, E, threads, blas)
+}
+
 #' One sequential sweep of the allocation update for the Laplace Cholesky
 #' model
 #'
@@ -43,13 +136,35 @@ cum_clustprop_var <- function(P1) {
 #' @param va variance of the concentration parameter alpha (0 if alpha is
 #' fixed)
 #' @param order 0-based order in which the samples are visited
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
 #'
 #' @return the updated allocation probability matrix
 #'
 #' @keywords internal
 #' @noRd
-laplace_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, U, E, k0, ea, va, order) {
-    .Call(`_vimixr_laplace_sequential_sweep_cpp`, X, P, Mu0, a0, b0, U, E, k0, ea, va, order)
+laplace_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, U, E, k0, ea, va, order, threads, blas) {
+    .Call(`_vimixr_laplace_sequential_sweep_cpp`, X, P, Mu0, a0, b0, U, E, k0, ea, va, order, threads, blas)
+}
+
+#' Variance steps of the Laplace Cholesky model with SQUAREM extrapolation
+#'
+#' Same steps, extrapolation and stopping rule as the R version of
+#' laplace_inner_update(), after its kernel step.
+#'
+#' @param U off-diagonal means (D x D x T0)
+#' @param H off-diagonal precisions after the kernel step (D x D x T0)
+#' @param B1 rates of the squared diagonal after the kernel step (T0 x D)
+#' @param a1,b0,a0,Q1,S1 T0 x D matrices, see laplace_variance_step()
+#' @param lam squared Laplace rates (length T0)
+#' @param RP cluster sizes (length T0)
+#' @param elbo_const the terms of laplace_variance_elbo() that do not change
+#' @param tol relative tolerance on the ELBO
+#' @param max_cycles maximum number of SQUAREM cycles
+#' @param threads number of threads
+#' @noRd
+laplace_variance_loop_cpp <- function(U, H, B1, a1, b0, a0, Q1, S1, lam, RP, elbo_const, tol, max_cycles, threads) {
+    .Call(`_vimixr_laplace_variance_loop_cpp`, U, H, B1, a1, b0, a0, Q1, S1, lam, RP, elbo_const, tol, max_cycles, threads)
 }
 
 #' lower_tri_stats

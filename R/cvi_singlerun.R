@@ -244,6 +244,35 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   }
   
   #store the output of ELBO function for every iteration of updates
+  #fixed quantities of the ELBO and of the global scatter matrices, computed
+  #once instead of at every iteration
+  if (!is.null(inverts[["inv_C0"]])) {
+    inverts[["logdet_inv_C0"]] <- c(determinant(inverts[["inv_C0"]],
+                                                logarithm = TRUE)$modulus)
+  }
+  if (covariance_type == "diagonal" && !fixed_variance) {
+    inverts[["x2"]] <- Rfast::rowsums(X^2)
+  }
+  if (!is.null(inverts[["inv_V0"]])) {
+    inverts[["logdet_inv_V0"]] <- c(determinant(inverts[["inv_V0"]],
+                                                logarithm = TRUE)$modulus)
+  }
+  if (covariance_type == "full" && !is.null(varargs$prior_cov_eta)) {
+    inverts[["logdet_C00"]] <- c(determinant(varargs$prior_cov_eta,
+                                             logarithm = TRUE)$modulus)
+  }
+  if (covariance_type == "full" && !fixed_variance &&
+      cluster_specific_covariance && variance_prior_type == "IW") {
+    inverts[["logdet_V0"]] <- c(determinant(as.matrix(params$prior_scale_cs_cov),
+                                            logarithm = TRUE)$modulus)
+  }
+  if (covariance_type == "full" && !fixed_variance &&
+      !cluster_specific_covariance) {
+    g <- global_crossprod(X, inverts)
+    inverts[["Xbar"]] <- g$Xbar
+    inverts[["XtXc"]] <- g$XtXc
+  }
+
   elbo_values <- vector("list", maxit + 1)
   elbo_values[[1]] <- ELBO_function(fixed_variance, covariance_type,
                                     cluster_specific_covariance,

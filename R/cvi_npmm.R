@@ -192,6 +192,16 @@
 #' Gamma prior and is updated
 #' @param ... additional parameters, further details given below
 #'
+#' @section Computation:
+#' The heaviest steps (the quadratic forms of the samples under each cluster,
+#' the scatter matrices, the column regressions and variance steps of the
+#' sparse model, and its sequential allocation update) run in C++ with
+#' OpenMP threads: by default as many as the physical cores, or the number
+#' set with `options(vimixr.threads = n)`. The other matrix operations use the
+#' BLAS and LAPACK libraries of R: for large dimensions an optimised BLAS
+#' (such as OpenBLAS or MKL) makes them much faster than the reference BLAS
+#' that R uses by default on Windows.
+#'
 #' @returns `[vimixr()]` returns a `list` with the following elements:
 #'   - `alpha`: posterior DP concentration parameter
 #'   - `Cluster number`: number of clusters from posterior probability allocation matrix
@@ -252,6 +262,8 @@ cvi_npmm <- function(X, variational_params,
                      ...
                      ){
   N <- nrow(X)
+  X <- as.matrix(X)
+  storage.mode(X) <- "double"
   D <- ncol(X)
   T0 <- variational_params
   varargs <- list(...)

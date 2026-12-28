@@ -39,6 +39,12 @@ CVI_update_function <- function(fixed_variance = FALSE,
   Mu0 <- params$prior_mean_eta   #prior mean for DP mean parameters; vector
   L1 <- params$post_mean_eta     #posterior mean for DP mean parameters; matrix
   P <- params$P                  #allocation probability matrix
+  #kernel quantities saved by the last update, if still valid
+  cache <- params$.cache
+  if (!is.null(cache) && !identical(cache$.key, cache_key(params, X))) {
+    cache <- NULL
+  }
+  params$.cache <- NULL
   
   RP <- Rfast::colsums(P)
   #probability matrix update based on latent allocations
@@ -56,19 +62,19 @@ CVI_update_function <- function(fixed_variance = FALSE,
       Mu00 <- mat_mult(Mu0, inv_C00)
 
       L21 <- L1/c(L2)
-      P230 <- mat_mult_t(X, inv_C0, L21)
+      #quadratic forms of the samples under the fixed precision
+      quadX <- if (identical(cache$model, "fixed diagonal")) cache$quad else
+        global_quad(X, inv_C0)
+      P230 <- x_prod(X, inv_C0 %*% t(L21))
       P231 <- - 0.5*quadratic_form_diag(L21, inv_C0)
       P232 <- - 0.5*sum(diag(inv_C0))/L2
-      P233 <- - 0.5*quadratic_form_diag(X, inv_C0)
-      P_const <- -0.5*(D*log(2*pi) - determinant(inv_C0, logarithm = TRUE)$modulus)
+      P233 <- - 0.5*quadX
+      P_const <- -0.5*(D*log(2*pi) - saved_logdet(inverts, "logdet_inv_C0", inv_C0))
       #log probability matrix update
       Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                  byrow = TRUE) + P233
       #log-sum-exp trick
-      Plog <- t(apply(Plog, 1, function(x){
-        mx <- max(x)
-        x - mx - log(sum(exp(x - mx)))
-      }))
+      Plog <- log_sum_exp(Plog)
       P <- exp(Plog)
       RP <- Rfast::colsums(P)
       ord <- order(RP, decreasing = TRUE)
@@ -77,16 +83,18 @@ CVI_update_function <- function(fixed_variance = FALSE,
       RP <- Rfast::colsums(P)
       dC0 <- diag(inv_C0)
       #updated parameters of eta's
+      SXC <- t_prod(P, X) %*% inv_C0
       for (i in 1:T0){
         A <- L20 + sum(P[, i])*dC0
         L2[i, 1] <- mean(A)
-        L1[i,] <- L2[i, 1]*(Mu00 + t_mat_mult(P[, i, drop=FALSE], X, inv_C0))/A
+        L1[i,] <- L2[i, 1]*(Mu00 + SXC[i,])/A
       }
 
       params$post_precision_scalar_eta <- L2
       params$post_mean_eta <- L1
       params$log_prob_matrix <- Plog
       params$P <- P
+      params$.cache <- list("model" = "fixed diagonal", "quad" = quadX)
       out <- params
 
     } else {
@@ -102,19 +110,17 @@ CVI_update_function <- function(fixed_variance = FALSE,
       Mu00 <- mat_mult(Mu0, inv_C00)
 
       L21 <- L1/c(L2)
-      P230 <- (G1/G2)*mat_mult(X, t(L21))
+      P230 <- (G1/G2)*x_prod(X, t(L21))
       P231 <- -0.5*(G1/G2)*Rfast::rowsums(L21^2)
       P232 <- - 0.5*D*(G1/G2)/L2
-      P233 <- -0.5*(G1/G2)*Rfast::rowsums(X^2)
+      x2 <- if (is.null(inverts[["x2"]])) Rfast::rowsums(X^2) else inverts[["x2"]]
+      P233 <- -0.5*(G1/G2)*x2
       P_const <- - 0.5*(D*log(2*pi) - D*(digamma(G1) - log(G2)))
       #log probability matrix update
       Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                  byrow = TRUE) + P233
       #log-sum-exp trick
-      Plog <- t(apply(Plog, 1, function(x){
-        mx <- max(x)
-        x - mx - log(sum(exp(x - mx)))
-      }))
+      Plog <- log_sum_exp(Plog)
       P <- exp(Plog)
       RP <- Rfast::colsums(P)
       ord <- order(RP, decreasing = TRUE)
@@ -123,16 +129,17 @@ CVI_update_function <- function(fixed_variance = FALSE,
       RP <- Rfast::colsums(P)
 
       #update of parameters of eta's
+      SX <- t_prod(P, X)
       for (i in 1:T0){
-        L1[i,] <- Mu00 + (G1/G2)*Rfast::colsums(X*P[, i])
+        L1[i,] <- Mu00 + (G1/G2)*SX[i,]
         L2[i, 1] <- L20 + (G1/G2)*sum(P[, i])
       }
       L21 <- L1/c(L2)
 
       #updated parameters of the scalar multiple of the data covariance matrix
       G1 <- b1 + 0.5*D*sum(P)
-      G20 <- P * c(0.5*Rfast::rowsums(X^2))
-      G21 <- P*(-mat_mult(X, t(L21)))
+      G20 <- P * c(0.5*x2)
+      G21 <- P*(-x_prod(X, t(L21)))
       G22 <- Rfast::eachrow(P, 0.5*Rfast::rowsums(L21^2), oper = "*")
       G23 <- Rfast::eachrow(P, 0.5*D/L2, oper = "*")
       G2 <- b2 + sum(G20) + sum(G21) + sum(G22) + sum(G23)
@@ -155,25 +162,22 @@ CVI_update_function <- function(fixed_variance = FALSE,
       inv_C0 <- inverts[["inv_C0"]]      #inverse of C0
       inv_C00 <- inverts[["inv_C00"]] #inverse of covariance of DP mean parameters
       Mu00 <- mat_mult(Mu0, inv_C00)
+      #quadratic forms of the samples under the fixed precision
+      quadX <- if (identical(cache$model, "fixed full")) cache$quad else
+        global_quad(X, inv_C0)
 
-      L21 <- matrix(0, nrow = T0, ncol = D)
-      for (i in 1:T0){
-        L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-      }
+      L21 <- slice_rowprod(L1, L2)
 
-      P230 <- mat_mult_t(X, inv_C0, L21)
+      P230 <- x_prod(X, inv_C0 %*% t(L21))
       P231 <- - 0.5*quadratic_form_diag(L21, inv_C0)
-      P232 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
-      P233 <- - 0.5*quadratic_form_diag(X, inv_C0)
-      P_const <- -0.5*(D*log(2*pi) - determinant(inv_C0, logarithm = TRUE)$modulus)
+      P232 <- -0.5*slice_trace(L2, inv_C0)
+      P233 <- - 0.5*quadX
+      P_const <- -0.5*(D*log(2*pi) - saved_logdet(inverts, "logdet_inv_C0", inv_C0))
       #log probability matrix update
       Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                  byrow = TRUE) + P233
       #log-sum-exp trick
-      Plog <- t(apply(Plog, 1, function(x){
-        mx <- max(x)
-        x - mx - log(sum(exp(x - mx)))
-      }))
+      Plog <- log_sum_exp(Plog)
       P <- exp(Plog)
       RP <- Rfast::colsums(P)
       ord <- order(RP, decreasing = TRUE)
@@ -182,15 +186,14 @@ CVI_update_function <- function(fixed_variance = FALSE,
       RP <- Rfast::colsums(P)
 
       #updated parameters of eta's
-      for (i in 1:T0){
-        L1[i,] <- Mu00 + t_mat_mult(P[, i, drop=FALSE], X, inv_C0)
-        L2[,,i] <- Rfast::spdinv(inv_C00 + sum(P[, i])*(inv_C0))
-      }
+      eta <- global_eta_update(t_prod(P, X), RP, inv_C0, inv_C00, Mu00)
 
-      params$post_cov_eta <- L2
-      params$post_mean_eta <- L1
+      params$post_cov_eta <- eta$L2
+      params$post_mean_eta <- eta$L1
       params$log_prob_matrix <- Plog
       params$P <- P
+      params$.cache <- list("model" = "fixed full", "quad" = quadX,
+                            "eta_logdet" = eta$logdet)
       out <- params
 
     } else {
@@ -203,62 +206,61 @@ CVI_update_function <- function(fixed_variance = FALSE,
           V <- params$post_scale_cov
           L2 <- params$post_cov_eta
 
-          inv_C0 <- nu*V           #expected inverse of C0; covariance matrix of data
           inv_V0 <- inverts[["inv_V0"]] #inverse of prior scale matrix of C0_1
           inv_C00 <- inverts[["inv_C00"]] #inverse of covariance of DP mean parameters
           Mu00 <- mat_mult(Mu0, inv_C00)
-
-          L21 <- matrix(0, nrow = T0, ncol = D)
-          for (i in 1:T0){
-            L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
+          if (identical(cache$model, "IW global")) {
+            inv_C0 <- cache$inv_C0
+            quadX <- cache$quad
+            logdet_V <- cache$logdet_V
+          } else {
+            inv_C0 <- nu*V           #expected inverse of C0; covariance matrix of data
+            quadX <- global_quad(X, inv_C0)
+            logdet_V <- determinant(V, logarithm = TRUE)$modulus
           }
-          P230 <- mat_mult_t(X, inv_C0, L21)
+
+          L21 <- slice_rowprod(L1, L2)
+          P230 <- x_prod(X, inv_C0 %*% t(L21))
           P231 <- - 0.5*quadratic_form_diag(L21, inv_C0)
-          P232 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
-          P233 <- - 0.5*quadratic_form_diag(X, inv_C0)
+          P232 <- -0.5*slice_trace(L2, inv_C0)
+          P233 <- - 0.5*quadX
           P_const <- -0.5*(D*log(2*pi) - (sum(digamma(0.5*(nu + 1 - c(1:D)))) +
-                                            D*log(2) +
-                                            determinant(V, logarithm = TRUE)$modulus))
+                                            D*log(2) + logdet_V))
           #log probability matrix update
           Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                      byrow = TRUE) + P233
           #log-sum-exp trick
-          Plog <- t(apply(Plog, 1, function(x){
-            mx <- max(x)
-            x - mx - log(sum(exp(x - mx)))
-          }))
+          Plog <- log_sum_exp(Plog)
           P <- exp(Plog)
           RP <- Rfast::colsums(P)
           ord <- order(RP, decreasing = TRUE)
           Plog <- Plog[,ord]
           P <- P[,ord]
           RP <- Rfast::colsums(P)
-          CP <- Rfast::rowsums(P)
 
           #updated parameters of eta's
-          L21 <- matrix(0, nrow = T0, ncol = D)
-          for (i in 1:T0){
-            L1[i,] <- Mu00 + t_mat_mult(P[, i, drop=FALSE], X, inv_C0)
-            L2[,,i] <- Rfast::spdinv(inv_C00 + sum(P[, i])*inv_C0)
-            L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-          }
+          eta <- global_eta_update(t_prod(P, X), RP, inv_C0, inv_C00, Mu00)
+          L2 <- eta$L2
 
-          #updated parameters of C0
+          #updated parameters of C0: scatter around the means plus the
+          #covariances of the means
           nu <- nu0 + sum(P)
-          V10 <- t_mat_mult(X, diag(CP), X)
-          V20 <- t_mat_mult(X, P, L21)
-          V30 <- t_mat_mult(L21, diag(RP), L21)
-          #expected scatter around the means: covariances of the means
-          V40 <- sweep_3D(L2, RP, c(D, D, T0))
-          V1 <- inv_V0 + V10 - V20 - t(V20) + V30 + rowSums(V40, dims = 2)
-          V <- Rfast::spdinv(V1)
+          V1 <- inv_V0 + global_scatter(X, P, eta$L21, inverts) +
+            matrix(matrix(L2, D*D, T0) %*% RP, D, D)
+          sp <- spd_inverse(V1)
+          V <- sp$inv
+          inv_C0 <- nu*V
 
           params$post_df_cov <- nu
           params$post_scale_cov <- V
           params$post_cov_eta <- L2
-          params$post_mean_eta <- L1
+          params$post_mean_eta <- eta$L1
           params$log_prob_matrix <- Plog
           params$P <- P
+          params$.cache <- list("model" = "IW global", "inv_C0" = inv_C0,
+                                "quad" = global_quad(X, inv_C0),
+                                "logdet_V" = -sp$logdet,
+                                "eta_logdet" = eta$logdet)
           out <- params
 
         } else if (variance_prior_type == "decomposed"){
@@ -273,29 +275,21 @@ CVI_update_function <- function(fixed_variance = FALSE,
           Mu00 <- mat_mult(Mu0, inv_C00)
 
           #expected precision matrix of the data
-          mo <- chol_ng_moments(params$post_scale_offdiag_decomp,
-                                c(params$post_shape_diag_decomp),
-                                c(params$post_rate_diag_decomp),
-                                mu0 = mu0, c0 = c0)
-          inv_C0 <- mo$E_Lambda
+          st <- if (identical(cache$model, "decomposed")) cache else
+            decomposed_kernel_stats(X, params)
+          inv_C0 <- st$inv_C0
 
-          L21 <- matrix(0, nrow = T0, ncol = D)
-          for (i in 1:T0){
-            L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-          }
-          P230 <- mat_mult_t(X, inv_C0, L21)
+          L21 <- slice_rowprod(L1, L2)
+          P230 <- x_prod(X, inv_C0 %*% t(L21))
           P231 <- - 0.5*quadratic_form_diag(L21, inv_C0)
-          P232 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
-          P233 <- - 0.5*quadratic_form_diag(X, inv_C0)
-          P_const <- -0.5*(D*log(2*pi) - mo$E_logdet)
+          P232 <- -0.5*slice_trace(L2, inv_C0)
+          P233 <- - 0.5*st$quad
+          P_const <- -0.5*(D*log(2*pi) - st$E_logdet)
           #log probability matrix update
           Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                      byrow = TRUE) + P233
           #log-sum-exp trick
-          Plog <- t(apply(Plog, 1, function(x){
-            mx <- max(x)
-            x - mx - log(sum(exp(x - mx)))
-          }))
+          Plog <- log_sum_exp(Plog)
           P <- exp(Plog)
           RP <- Rfast::colsums(P)
           ord <- order(RP, decreasing = TRUE)
@@ -304,28 +298,25 @@ CVI_update_function <- function(fixed_variance = FALSE,
           RP <- Rfast::colsums(P)
 
           #update for eta_i's
-          L21 <- matrix(0, nrow = T0, ncol = D)
-          for (i in 1:T0){
-            L1[i,] <- Mu00 + t_mat_mult(P[, i, drop=FALSE], X ,inv_C0)
-            L2[,,i] <- Rfast::spdinv(inv_C00 + sum(P[, i])*(inv_C0))
-            L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
-          }
+          eta <- global_eta_update(t_prod(P, X), RP, inv_C0, inv_C00, Mu00)
+          L2 <- eta$L2
 
-          #update of the precision matrix of the data
-          S <- matrix(0, D, D)
-          for (i in 1:T0){
-            Xc <- sweep(X, 2, L21[i,])
-            S <- S + crossprod(Xc*sqrt(P[,i])) + RP[i]*L2[,,i]
-          }
+          #update of the precision matrix of the data: scatter around the
+          #means plus the covariances of the means
+          S <- global_scatter(X, P, eta$L21, inverts) +
+            matrix(matrix(L2, D*D, T0) %*% RP, D, D)
           kernel <- chol_ng_update(S, sum(P), a0, b0, c0, mu0)
 
           params$post_cov_eta <- L2
           params$post_shape_diag_decomp <- matrix(kernel$a1, nrow = 1)
           params$post_rate_diag_decomp <- matrix(kernel$b1, nrow = 1)
           params$post_scale_offdiag_decomp <- kernel$M
-          params$post_mean_eta <- L1
+          params$post_mean_eta <- eta$L1
           params$log_prob_matrix <- Plog
           params$P <- P
+          st <- decomposed_kernel_stats(X, params, kernel$moments)
+          st$eta_logdet <- eta$logdet
+          params$.cache <- st
           out <- params
 
         } else {
@@ -343,46 +334,27 @@ CVI_update_function <- function(fixed_variance = FALSE,
           k0 <- params$scaling_cov_eta
           
           RP <- Rfast::colsums(P)
+          SX <- t_prod(P, X)
           
           nu1 <- nu0 + matrix(RP, nrow=1)
           for (i in 1:T0){
-            L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/(k0 + RP[i])
-            V10 <- t_mat_mult(X, diag(P[,i]), X)
-            V1[,,i] <- V0 + k0*matrix(Mu0, nrow = D, ncol = D,
-                                          byrow = TRUE)*c(Mu0) +
-              V10 - (k0 + RP[i])*tcrossprod(L1[i,]) + diag(1e-6, D)
+            L1[i,] <- (Mu0*k0 + SX[i,])/(k0 + RP[i])
+            #V0 + scatter around the mean + k0 (mean - Mu0)(mean - Mu0)'
+            V1[,,i] <- V0 + weighted_scatter(X, P[,i], L1[i,]) +
+              k0*tcrossprod(L1[i,] - c(Mu0)) + diag(1e-6, D)
           }
-          
-          V1_inv <- array(apply(V1, 3, function(x){spdinv(x)}), dim = dim(V1))
-          #expectation of inverse of data covariance matrix
-          inv_C0 <- sweep_3D(V1_inv, nu1, c(D, D, T0))
-          E_log_C0_1 <- apply(nu1, 2, function(x){sum(digamma(0.5*(x + 1 - c(1:D))))})
-          E_log_C0_2 <- apply(V1_inv, 3, function(x){D*log(2) +
-              determinant(x, logarithm = TRUE)$modulus})
+          params$post_df_cs_cov <- nu1
+          params$post_scale_cs_cov <- V1
+          params$post_mean_eta <- L1
+          st <- iw_cs_kernel_stats(X, params)
           #expectation of log-determinant of inverse of data covariance matrix
-          E_log_C0 <- matrix((E_log_C0_1 + E_log_C0_2), nrow = 1, ncol = T0)
+          E_log_C0 <- st$E_log_C0
 
           #updating the latent probability values
-          P230 <- matrix(0, nrow = N, ncol = T0)
-          P233 <- matrix(0, nrow = N, ncol = T0)
-          P231 <- matrix(0, nrow = 1, ncol = T0)
-          for (i in 1:T0){
-            temp <- inv_C0[,,i]
-            P233[,i] <- -0.5*quadratic_form_diag(X, temp)
-            P230[,i] <- mat_mult_t(L1[i,,drop=FALSE], temp, X)
-            P231[1,i] <- -0.5*mat_mult_t(L1[i,,drop=FALSE], temp,
-                                         L1[i,,drop=FALSE])
-          }
-          P232 <- 0.5*E_log_C0
-          P_const <- -0.5*D*(log(2*pi) + 1/(k0 + RP))
+          loglik <- -0.5*st$quad +
+            rep(0.5*E_log_C0 - 0.5*D*(log(2*pi) + 1/(k0 + RP)), each = N)
           #log probability matrix update
-          Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
-                                     byrow = TRUE) + P233
-          #log-sum-exp trick
-          Plog <- t(apply(Plog, 1, function(x){
-            mx <- max(x)
-            x - mx - log(sum(exp(x - mx)))
-          }))
+          Plog <- log_sum_exp(P2 + loglik)
           P <- exp(Plog)
           RP <- Rfast::colsums(P)
           ord <- order(RP, decreasing = TRUE)
@@ -397,6 +369,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
           params$post_mean_eta <- L1
           params$log_prob_matrix <- Plog
           params$P <- P
+          params$.cache <- reorder_kernel_stats(st, ord)
           out <- params
 
         } else if (variance_prior_type == "off-diagonal normal"){
@@ -408,23 +381,31 @@ CVI_update_function <- function(fixed_variance = FALSE,
           k0 <- params$scaling_cov_eta
           a1 <- matrix(0, T0, D)
           B1 <- matrix(0, T0, D)
-          M1 <- array(0, c(D, D, T0))
           RP <- Rfast::colsums(P)
-          loglik <- matrix(0, nrow = N, ncol = T0)
+          SX <- t_prod(P, X)
           for (i in 1:T0){
-            L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/
-              (k0 + RP[i])
-            Xc <- sweep(X, 2, L1[i,])
-            S <- crossprod(Xc*sqrt(P[,i])) + k0*tcrossprod(L1[i,] - c(Mu0))
-            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0, mu0)
+            L1[i,] <- (Mu0*k0 + SX[i,])/(k0 + RP[i])
+          }
+          params$post_mean_eta <- L1
+          if (length(dim(params$post_scale_offd_cs_cov)) != 3) {
+            params$post_scale_offd_cs_cov <- array(0, c(D, D, T0))
+          }
+          st <- offd_stats_init(N, T0)
+          for (i in 1:T0){
+            S <- weighted_scatter(X, P[,i], L1[i,]) +
+              k0*tcrossprod(L1[i,] - c(Mu0))
+            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0, mu0,
+                                     lambda = FALSE)
             a1[i,] <- kernel$a1
             B1[i,] <- kernel$b1
-            M1[,,i] <- kernel$M
-            mo <- kernel$moments
-            loglik[,i] <- -0.5*D*log(2*pi) + 0.5*mo$E_logdet -
-              0.5*Rfast::rowsums((Xc %*% mo$E_Lambda)*Xc) -
-              0.5*D/(k0 + RP[i])
+            params$post_shape_d_cs_cov <- a1
+            params$post_rate_d_cs_cov <- B1
+            params$post_scale_offd_cs_cov[,,i] <- kernel$M
+            st <- offd_stats_add(st, i, kernel$moments, params, X)
           }
+          rm(kernel)
+          loglik <- -0.5*st$quad +
+            rep(-0.5*D*log(2*pi) + 0.5*st$logdet - 0.5*D/(k0 + RP), each = N)
 
           #log probability matrix update
           Plog <- log_sum_exp(P2 + loglik)
@@ -436,19 +417,24 @@ CVI_update_function <- function(fixed_variance = FALSE,
 
           params$post_shape_d_cs_cov <- a1[ord, , drop = FALSE]
           params$post_rate_d_cs_cov <- B1[ord, , drop = FALSE]
-          params$post_scale_offd_cs_cov <- M1[, , ord, drop = FALSE]
+          params$post_scale_offd_cs_cov <- params$post_scale_offd_cs_cov[, , ord,
+                                                                     drop = FALSE]
           params$post_mean_eta <- L1[ord, , drop = FALSE]
           params$log_prob_matrix <- Plog
           params$P <- P
+          #kernel quantities at these parameters, used by the ELBO
+          params$.cache <- reorder_kernel_stats(st, ord)
           out <- params
 
         } else if (variance_prior_type == "sparse"){
           #precisions L L' with Gamma priors on the squared diagonal and
           #Laplace priors on the off-diagonal elements of L
           params <- laplace_inner_update(X, P, params, tol = params$laplace_tol)
+          st <- laplace_kernel_stats(X, params)
 
           #log probability matrix update
-          Plog <- log_sum_exp(P2 + laplace_loglik(X, P, params))
+          Plog <- log_sum_exp(P2 + laplace_loglik(X, P, params, st))
+          params$.cache <- st
           P <- exp(Plog)
           params$log_prob_matrix <- Plog
           params$P <- P
@@ -475,5 +461,5 @@ CVI_update_function <- function(fixed_variance = FALSE,
     params$post_rate_alpha <- alpha_post[["post_rate_alpha"]]
   }
 
-  return(params)
+  return(seal_cache(params, X))
 }

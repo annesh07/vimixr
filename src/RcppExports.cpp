@@ -33,9 +33,109 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// quad_forms_cpp
+Eigen::MatrixXd quad_forms_cpp(const Eigen::Map<Eigen::MatrixXd> X, const Eigen::Map<Eigen::MatrixXd> M, const Eigen::Map<Eigen::VectorXd> G, const Eigen::Map<Eigen::MatrixXd> V, const int threads, const bool blas);
+RcppExport SEXP _vimixr_quad_forms_cpp(SEXP XSEXP, SEXP MSEXP, SEXP GSEXP, SEXP VSEXP, SEXP threadsSEXP, SEXP blasSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type M(MSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::VectorXd> >::type G(GSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type V(VSEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(quad_forms_cpp(X, M, G, V, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
+// weighted_scatter_cpp
+Eigen::MatrixXd weighted_scatter_cpp(const Eigen::Map<Eigen::MatrixXd> X, const Eigen::Map<Eigen::VectorXd> w, const Eigen::Map<Eigen::VectorXd> m, const double thr, const int threads, const bool blas);
+RcppExport SEXP _vimixr_weighted_scatter_cpp(SEXP XSEXP, SEXP wSEXP, SEXP mSEXP, SEXP thrSEXP, SEXP threadsSEXP, SEXP blasSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::VectorXd> >::type w(wSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::VectorXd> >::type m(mSEXP);
+    Rcpp::traits::input_parameter< const double >::type thr(thrSEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(weighted_scatter_cpp(X, w, m, thr, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
+// crossprod_cpp
+Eigen::MatrixXd crossprod_cpp(const Eigen::Map<Eigen::MatrixXd> Z, const int threads, const bool blas);
+RcppExport SEXP _vimixr_crossprod_cpp(SEXP ZSEXP, SEXP threadsSEXP, SEXP blasSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type Z(ZSEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(crossprod_cpp(Z, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
+// prod_cpp
+Eigen::MatrixXd prod_cpp(const Eigen::Map<Eigen::MatrixXd> A, const Eigen::Map<Eigen::MatrixXd> B, const bool transA, const int threads, const bool blas);
+RcppExport SEXP _vimixr_prod_cpp(SEXP ASEXP, SEXP BSEXP, SEXP transASEXP, SEXP threadsSEXP, SEXP blasSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type A(ASEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type B(BSEXP);
+    Rcpp::traits::input_parameter< const bool >::type transA(transASEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(prod_cpp(A, B, transA, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
+// slice_rowprod_cpp
+Eigen::MatrixXd slice_rowprod_cpp(const Eigen::Map<Eigen::MatrixXd> L1, const Eigen::Map<Eigen::VectorXd> L2, const int threads);
+RcppExport SEXP _vimixr_slice_rowprod_cpp(SEXP L1SEXP, SEXP L2SEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type L1(L1SEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::VectorXd> >::type L2(L2SEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(slice_rowprod_cpp(L1, L2, threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// slice_dot_cpp
+Eigen::VectorXd slice_dot_cpp(const Eigen::Map<Eigen::VectorXd> L2, const Eigen::Map<Eigen::MatrixXd> At, const int threads);
+RcppExport SEXP _vimixr_slice_dot_cpp(SEXP L2SEXP, SEXP AtSEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::VectorXd> >::type L2(L2SEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type At(AtSEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(slice_dot_cpp(L2, At, threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// laplace_column_solve_cpp
+Rcpp::List laplace_column_solve_cpp(const Eigen::Map<Eigen::MatrixXd> Z, const Eigen::Map<Eigen::MatrixXd> E, const int threads, const bool blas);
+RcppExport SEXP _vimixr_laplace_column_solve_cpp(SEXP ZSEXP, SEXP ESEXP, SEXP threadsSEXP, SEXP blasSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type Z(ZSEXP);
+    Rcpp::traits::input_parameter< const Eigen::Map<Eigen::MatrixXd> >::type E(ESEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(laplace_column_solve_cpp(Z, E, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
 // laplace_sequential_sweep_cpp
-NumericMatrix laplace_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericMatrix& a0, const NumericMatrix& b0, const NumericVector& U, const NumericVector& E, const double k0, const double ea, const double va, const IntegerVector& order);
-RcppExport SEXP _vimixr_laplace_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP USEXP, SEXP ESEXP, SEXP k0SEXP, SEXP eaSEXP, SEXP vaSEXP, SEXP orderSEXP) {
+NumericMatrix laplace_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericMatrix& a0, const NumericMatrix& b0, const NumericVector& U, const NumericVector& E, const double k0, const double ea, const double va, const IntegerVector& order, const int threads, const bool blas);
+RcppExport SEXP _vimixr_laplace_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP USEXP, SEXP ESEXP, SEXP k0SEXP, SEXP eaSEXP, SEXP vaSEXP, SEXP orderSEXP, SEXP threadsSEXP, SEXP blasSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -50,7 +150,33 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const double >::type ea(eaSEXP);
     Rcpp::traits::input_parameter< const double >::type va(vaSEXP);
     Rcpp::traits::input_parameter< const IntegerVector& >::type order(orderSEXP);
-    rcpp_result_gen = Rcpp::wrap(laplace_sequential_sweep_cpp(X, P, Mu0, a0, b0, U, E, k0, ea, va, order));
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    Rcpp::traits::input_parameter< const bool >::type blas(blasSEXP);
+    rcpp_result_gen = Rcpp::wrap(laplace_sequential_sweep_cpp(X, P, Mu0, a0, b0, U, E, k0, ea, va, order, threads, blas));
+    return rcpp_result_gen;
+END_RCPP
+}
+// laplace_variance_loop_cpp
+List laplace_variance_loop_cpp(const NumericVector& U, const NumericVector& H, const NumericMatrix& B1, const NumericMatrix& a1, const NumericMatrix& b0, const NumericMatrix& a0, const NumericMatrix& Q1, const NumericMatrix& S1, const NumericVector& lam, const NumericVector& RP, const double elbo_const, const double tol, const int max_cycles, const int threads);
+RcppExport SEXP _vimixr_laplace_variance_loop_cpp(SEXP USEXP, SEXP HSEXP, SEXP B1SEXP, SEXP a1SEXP, SEXP b0SEXP, SEXP a0SEXP, SEXP Q1SEXP, SEXP S1SEXP, SEXP lamSEXP, SEXP RPSEXP, SEXP elbo_constSEXP, SEXP tolSEXP, SEXP max_cyclesSEXP, SEXP threadsSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const NumericVector& >::type U(USEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type H(HSEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type B1(B1SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type a1(a1SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type b0(b0SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type a0(a0SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type Q1(Q1SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type S1(S1SEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type lam(lamSEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type RP(RPSEXP);
+    Rcpp::traits::input_parameter< const double >::type elbo_const(elbo_constSEXP);
+    Rcpp::traits::input_parameter< const double >::type tol(tolSEXP);
+    Rcpp::traits::input_parameter< const int >::type max_cycles(max_cyclesSEXP);
+    Rcpp::traits::input_parameter< const int >::type threads(threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(laplace_variance_loop_cpp(U, H, B1, a1, b0, a0, Q1, S1, lam, RP, elbo_const, tol, max_cycles, threads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -167,7 +293,15 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_vimixr_cum_clustprop", (DL_FUNC) &_vimixr_cum_clustprop, 1},
     {"_vimixr_cum_clustprop_var", (DL_FUNC) &_vimixr_cum_clustprop_var, 1},
-    {"_vimixr_laplace_sequential_sweep_cpp", (DL_FUNC) &_vimixr_laplace_sequential_sweep_cpp, 11},
+    {"_vimixr_quad_forms_cpp", (DL_FUNC) &_vimixr_quad_forms_cpp, 6},
+    {"_vimixr_weighted_scatter_cpp", (DL_FUNC) &_vimixr_weighted_scatter_cpp, 6},
+    {"_vimixr_crossprod_cpp", (DL_FUNC) &_vimixr_crossprod_cpp, 3},
+    {"_vimixr_prod_cpp", (DL_FUNC) &_vimixr_prod_cpp, 5},
+    {"_vimixr_slice_rowprod_cpp", (DL_FUNC) &_vimixr_slice_rowprod_cpp, 3},
+    {"_vimixr_slice_dot_cpp", (DL_FUNC) &_vimixr_slice_dot_cpp, 3},
+    {"_vimixr_laplace_column_solve_cpp", (DL_FUNC) &_vimixr_laplace_column_solve_cpp, 4},
+    {"_vimixr_laplace_sequential_sweep_cpp", (DL_FUNC) &_vimixr_laplace_sequential_sweep_cpp, 13},
+    {"_vimixr_laplace_variance_loop_cpp", (DL_FUNC) &_vimixr_laplace_variance_loop_cpp, 14},
     {"_vimixr_lower_tri_stats", (DL_FUNC) &_vimixr_lower_tri_stats, 1},
     {"_vimixr_mat_mult", (DL_FUNC) &_vimixr_mat_mult, 4},
     {"_vimixr_mat_mult_t", (DL_FUNC) &_vimixr_mat_mult_t, 3},
