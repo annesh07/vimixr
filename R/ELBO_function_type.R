@@ -213,7 +213,8 @@ elbo_varied_decomposed_full <- function(X, inverts, params){
   C00 <- params$prior_cov_eta
   inv_C00 <- inverts[["inv_C00"]]    #inverse of C00
 
-  mo <- chol_ng_moments(M, a1, b1)
+  mo <- chol_ng_moments(M, a1, b1, mu0 = params$prior_mean_offdiag_decomp,
+                        c0 = params$prior_var_offdiag_decomp)
   te <- chol_ng_terms(params$prior_shape_diag_decomp,
                       params$prior_rate_diag_decomp,
                       params$prior_var_offdiag_decomp, a1, b1, M, mo)

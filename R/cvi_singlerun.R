@@ -26,8 +26,9 @@
 #' matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 #' ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 #' choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-#' and Laplace distributed ('sparse') or Cholesky factor with element-wise
-#' Gamma and Normal priors ('off-diagonal normal')
+#' and Laplace distributed ('sparse'), Cholesky factor with element-wise
+#' Gamma and Normal priors ('off-diagonal normal') or Cholesky factor with
+#' element-wise Gamma and Laplace priors ('laplace')
 #' @param maxit Maximum number of iterations for variational updates
 #' @param varargs List of case specific parameters
 #' @param update allocation update, either `"parallel"` or `"sequential"`
@@ -147,11 +148,9 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           params_check(params, fixed_variance, covariance_type,
                        cluster_specific_covariance,
                        variance_prior_type)
-          if (!is.null(varargs$prior_mean_offdiag_decomp) &&
-              any(varargs$prior_mean_offdiag_decomp != 0)) {
-            stop("the off-diagonal elements of the Cholesky factor have a ",
-                 "prior mean of 0: 'prior_mean_offdiag_decomp' must be 0")
-          }
+          #prior means of L[j,d]/L[d,d]; NULL when they are all 0
+          params$prior_mean_offdiag_decomp <- chol_ng_mean(
+            varargs$prior_mean_offdiag_decomp, D)
           params$post_shape_diag_decomp <- matrix(
             rep_len(c(params$post_shape_diag_decomp), D), nrow = 1)
           params$post_rate_diag_decomp <- matrix(
@@ -204,6 +203,9 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           params_check(params, fixed_variance, covariance_type,
                        cluster_specific_covariance,
                        variance_prior_type)
+          #prior means of L[j,d]/L[d,d]; NULL when they are all 0
+          params$prior_mean_offd_cs_cov <- chol_ng_mean(
+            varargs$prior_mean_offd_cs_cov, D)
           params$post_shape_d_cs_cov <- chol_ng_expand(
             params$post_shape_d_cs_cov, T0, D)
           params$post_rate_d_cs_cov <- chol_ng_expand(
@@ -211,8 +213,40 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           #off-diagonal elements initialized at their prior
           params$post_scale_offd_cs_cov <- array(
             diag(1/params$prior_var_offd_cs_cov, D), c(D, D, T0))
-          
-          
+
+
+        } else if (variance_prior_type == "laplace"){
+          params$prior_shape_d_cs_cov <- varargs$prior_shape_d_cs_cov
+          params$prior_rate_d_cs_cov <- varargs$prior_rate_d_cs_cov
+          params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
+          params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
+          params$scaling_cov_eta <- varargs$scaling_cov_eta
+          params_check(params, fixed_variance, covariance_type,
+                       cluster_specific_covariance,
+                       variance_prior_type)
+          params$post_shape_d_cs_cov <- chol_ng_expand(
+            params$post_shape_d_cs_cov, T0, D)
+          params$post_rate_d_cs_cov <- chol_ng_expand(
+            params$post_rate_d_cs_cov, T0, D)
+          params$prior_shape_lambda2 <- varargs$prior_shape_lambda2
+          params$prior_rate_lambda2 <- varargs$prior_rate_lambda2
+          params$laplace_lambda <- varargs$laplace_lambda
+          n_lambda <- if (params$laplace_lambda == "shared") 1 else T0
+          params$post_shape_lambda2 <- rep(params$prior_shape_lambda2, n_lambda)
+          params$post_rate_lambda2 <- rep(params$prior_rate_lambda2, n_lambda)
+          #off-diagonal elements initialized with zero means
+          H0 <- matrix(params$prior_shape_lambda2/params$prior_rate_lambda2,
+                       D, D)
+          H0[upper.tri(H0, diag = TRUE)] <- 0
+          params$post_offd_mean_cs_cov <- array(0, c(D, D, T0))
+          params$post_offd_prec_cs_cov <- array(H0, c(D, D, T0))
+          #relative tolerance of the inner updates for fixed allocations
+          params$laplace_tol <- if (is.null(varargs$laplace_tol)) 1e-6 else
+            varargs$laplace_tol
+          params$laplace_kernel_steps <- 0
+          params$laplace_variance_steps <- 0
+
+
         } else {
           stop("'variance_prior_type' can only be either 'IW' or 'decomposed'
                when 'cluster_specific_covariance' is TRUE")
@@ -232,7 +266,9 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   
   for (m in 1:maxit){
     
-    if (update == "sequential") {
+    if (update == "sequential" && variance_prior_type == "laplace") {
+      updated_params <- laplace_sequential_update(X, params)
+    } else if (update == "sequential") {
       updated_params <- sparse_sequential_update(X, params)
     } else {
       updated_params <- CVI_update_function(fixed_variance, covariance_type,
@@ -321,7 +357,9 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           #expected inverse of C0; covariance matrix of data
           inv_C0 <- chol_ng_moments(params$post_scale_offdiag_decomp,
                                     c(params$post_shape_diag_decomp),
-                                    c(params$post_rate_diag_decomp))$E_Lambda
+                                    c(params$post_rate_diag_decomp),
+                                    mu0 = params$prior_mean_offdiag_decomp,
+                                    c0 = params$prior_var_offdiag_decomp)$E_Lambda
 
           L21 <- matrix(0, nrow = T0, ncol = D)
           for (i in 1:T0){
@@ -369,12 +407,30 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           for (i in 1:T0){
             inv_C0[,,i] <- chol_ng_moments(params$post_scale_offd_cs_cov[,,i],
                                            params$post_shape_d_cs_cov[i,],
+                                           params$post_rate_d_cs_cov[i,],
+                                           mu0 = params$prior_mean_offd_cs_cov,
+                                           c0 = params$prior_var_offd_cs_cov)$E_Lambda
+          }
+
+          post_distribution[["Mean"]] = L1
+          post_distribution[["Precision_cs"]] = inv_C0
+
+        } else if (variance_prior_type == "laplace"){
+          #expectation of the cluster precision matrices
+          inv_C0 <- array(0, c(D, D, T0))
+          for (i in 1:T0){
+            inv_C0[,,i] <- laplace_moments(params$post_offd_mean_cs_cov[,,i],
+                                           params$post_offd_prec_cs_cov[,,i],
+                                           params$post_shape_d_cs_cov[i,],
                                            params$post_rate_d_cs_cov[i,])$E_Lambda
           }
 
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
-          
+          post_distribution[["Lambda2"]] = cbind(
+            "shape" = params$post_shape_lambda2,
+            "rate" = params$post_rate_lambda2)
+
         } else {
           stop("'variance_prior_type' can only be either 'IW' or 'decomposed'
                when 'cluster_specific_covariance' is TRUE")
@@ -395,6 +451,10 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   optimisation <- list("ELBO" = elbo_values,
                        "Iterations" = (length(elbo_values)-1),
                        "logBF" = logBayes)
+  if (!is.null(params$laplace_kernel_steps)) {
+    optimisation$Kernel_steps <- params$laplace_kernel_steps
+    optimisation$Variance_steps <- params$laplace_variance_steps
+  }
   
   output <-  list("posterior" = posterior, "optimisation" = optimisation)
   class(output) <- "CVIoutput_partial"

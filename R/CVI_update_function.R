@@ -10,7 +10,8 @@
 #' @param variance_prior_type character string specifying the type of prior distribution
 #' for the covariance when cluster_specific_covariance is \code{TRUE}.
 #' Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
-#' and can be either \code{"IW"}, \code{"sparse"} or \code{"off-diagonal normal"} otherwise.
+#' and can be either \code{"IW"}, \code{"sparse"},
+#' \code{"off-diagonal normal"} or \code{"laplace"} otherwise.
 #' @param X the data matrix
 #' @param inverts a list of inverses
 #' @param params a list of required arguments
@@ -26,7 +27,8 @@ CVI_update_function <- function(fixed_variance = FALSE,
                                 cluster_specific_covariance = TRUE,
                                 variance_prior_type = c("IW", "decomposed",
                                                         "sparse",
-                                                        "off-diagonal normal"),
+                                                        "off-diagonal normal",
+                                                        "laplace"),
                                 X, inverts, params){
   N <- params$N
   D <- params$D
@@ -265,6 +267,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
           a0 <- params$prior_shape_diag_decomp
           b0 <- params$prior_rate_diag_decomp
           c0 <- params$prior_var_offdiag_decomp
+          mu0 <- params$prior_mean_offdiag_decomp #prior means of L[j,d]/L[d,d]
           L2 <- params$post_cov_eta
 
           inv_C00 <- inverts[["inv_C00"]] #inverse of covariance of DP mean parameters
@@ -273,7 +276,8 @@ CVI_update_function <- function(fixed_variance = FALSE,
           #expected precision matrix of the data
           mo <- chol_ng_moments(params$post_scale_offdiag_decomp,
                                 c(params$post_shape_diag_decomp),
-                                c(params$post_rate_diag_decomp))
+                                c(params$post_rate_diag_decomp),
+                                mu0 = mu0, c0 = c0)
           inv_C0 <- mo$E_Lambda
 
           L21 <- matrix(0, nrow = T0, ncol = D)
@@ -314,7 +318,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
             Xc <- sweep(X, 2, L21[i,])
             S <- S + crossprod(Xc*sqrt(P[,i])) + RP[i]*L2[,,i]
           }
-          kernel <- chol_ng_update(S, sum(P), a0, b0, c0)
+          kernel <- chol_ng_update(S, sum(P), a0, b0, c0, mu0)
 
           params$post_cov_eta <- L2
           params$post_shape_diag_decomp <- matrix(kernel$a1, nrow = 1)
@@ -455,6 +459,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
           a0 <- chol_ng_expand(params$prior_shape_d_cs_cov, T0, D)
           b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
           c0 <- params$prior_var_offd_cs_cov
+          mu0 <- params$prior_mean_offd_cs_cov #prior means of L[j,d]/L[d,d]
           k0 <- params$scaling_cov_eta
           a1 <- matrix(0, T0, D)
           B1 <- matrix(0, T0, D)
@@ -466,7 +471,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
               (k0 + RP[i])
             Xc <- sweep(X, 2, L1[i,])
             S <- crossprod(Xc*sqrt(P[,i])) + k0*tcrossprod(L1[i,] - c(Mu0))
-            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0)
+            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0, mu0)
             a1[i,] <- kernel$a1
             B1[i,] <- kernel$b1
             M1[,,i] <- kernel$M
@@ -490,6 +495,20 @@ CVI_update_function <- function(fixed_variance = FALSE,
           params$post_mean_eta <- L1[ord, , drop = FALSE]
           params$log_prob_matrix <- Plog
           params$P <- P
+          out <- params
+
+        } else if (variance_prior_type == "laplace"){
+
+          params <- laplace_inner_update(X, P, params, tol = params$laplace_tol)
+
+          #log probability matrix update
+          Plog <- log_sum_exp(P2 + laplace_loglik(X, P, params))
+          P <- exp(Plog)
+          params$log_prob_matrix <- Plog
+          params$P <- P
+          params <- laplace_reorder(params, order(Rfast::colsums(P),
+                                                  decreasing = TRUE))
+          P <- params$P
           out <- params
 
         } else {

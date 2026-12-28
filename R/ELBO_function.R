@@ -10,7 +10,8 @@
 #' @param variance_prior_type character string specifying the type of prior distribution
 #' for the covariance when cluster_specific_covariance is \code{TRUE}.
 #' Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
-#' and can be either \code{"IW"}, \code{"sparse"} or \code{"off-diagonal normal"} otherwise.
+#' and can be either \code{"IW"}, \code{"sparse"},
+#' \code{"off-diagonal normal"} or \code{"laplace"} otherwise.
 #' @param X the data matrix
 #' @param inverts a list of inverses
 #' @param params a list of required arguments
@@ -22,7 +23,8 @@
 ELBO_function <- function(fixed_variance = FALSE, covariance_type = "diagonal",
                           cluster_specific_covariance = TRUE,
                           variance_prior_type = c("IW", "decomposed", "sparse",
-                                                  "off-diagonal normal"),
+                                                  "off-diagonal normal",
+                                                  "laplace"),
                           X,
                           inverts,
                           params){
@@ -124,6 +126,14 @@ ELBO_function <- function(fixed_variance = FALSE, covariance_type = "diagonal",
             e_alpha_post - e_alloc_post
           out <- c("e_alpha" = e_alpha,  "e_alloc" = e_alloc,
                    cs_offd_normal_elbo)
+
+        } else if (variance_prior_type == "laplace"){
+
+          cs_laplace_elbo <- elbo_cs_laplace(X, inverts, params)
+          cs_laplace_elbo[["me_var"]] <- cs_laplace_elbo[["me_var"]] -
+            e_alpha_post - e_alloc_post
+          out <- c("e_alpha" = e_alpha,  "e_alloc" = e_alloc,
+                   cs_laplace_elbo)
 
         } else {
           stop("'variance_prior_type' can only be either 'IW' or 'decomposed'

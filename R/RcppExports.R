@@ -21,6 +21,37 @@ cum_clustprop_var <- function(P1) {
     .Call(`_vimixr_cum_clustprop_var`, P1)
 }
 
+#' One sequential sweep of the allocation update for the Laplace Cholesky
+#' model
+#'
+#' The regressions `U` and the expected inverse variances `E[1/tau]` are held
+#' fixed. Each sample is removed from the cluster statistics and from the
+#' collapsed stick-breaking counts, the means, the posteriors of the squared
+#' diagonal of the Cholesky factors and the precisions of its off-diagonal
+#' elements are computed from the remaining samples, the allocation
+#' probabilities of the sample are updated, and it is added back.
+#'
+#' @param X data matrix (N x D)
+#' @param P allocation probability matrix (N x T0)
+#' @param Mu0 prior mean (length D)
+#' @param a0,b0 prior shapes and rates of the squared diagonal (T0 x D)
+#' @param U regressions (D x D x T0 array, strictly lower triangular)
+#' @param E expected inverse variances `E[1/tau]` (D x D x T0 array,
+#' strictly lower triangular)
+#' @param k0 scaling of the prior covariance of the means
+#' @param ea mean of the concentration parameter alpha
+#' @param va variance of the concentration parameter alpha (0 if alpha is
+#' fixed)
+#' @param order 0-based order in which the samples are visited
+#'
+#' @return the updated allocation probability matrix
+#'
+#' @keywords internal
+#' @noRd
+laplace_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, U, E, k0, ea, va, order) {
+    .Call(`_vimixr_laplace_sequential_sweep_cpp`, X, P, Mu0, a0, b0, U, E, k0, ea, va, order)
+}
+
 #' lower_tri_stats
 #'
 #' Extract lower diagonal elements of a Matrix, and perform sum, squared sum and log sum
