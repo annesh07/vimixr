@@ -61,7 +61,7 @@
 <span>  covariance_type <span class="op">=</span> <span class="st">"full"</span>,</span>
 <span>  fixed_variance <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  cluster_specific_covariance <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  variance_prior_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"IW"</span>, <span class="st">"decomposed"</span>, <span class="st">"sparse"</span>, <span class="st">"off-diagonal normal"</span><span class="op">)</span>,</span>
+<span>  variance_prior_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"IW"</span>, <span class="st">"decomposed"</span>, <span class="st">"sparse"</span>, <span class="st">"off-diagonal normal"</span>, <span class="st">"laplace"</span><span class="op">)</span>,</span>
 <span>  update <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  fixed_alpha <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
@@ -157,16 +157,17 @@ allocation or it is same over all cluster choices. Default is TRUE</p></dd>
 matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-and Laplace distributed ('sparse') or Cholesky factor with element-wise
-Gamma and Normal priors ('off-diagonal normal')</p></dd>
+and Laplace distributed ('sparse'), Cholesky factor with element-wise
+Gamma and Normal priors ('off-diagonal normal') or Cholesky factor with
+element-wise Gamma and Laplace priors ('laplace')</p></dd>
 
 
 <dt id="arg-update">update<a class="anchor" aria-label="anchor" href="#arg-update"></a></dt>
 <dd><p>allocation update: <code>"sequential"</code> updates the samples one at
 a time from leave-one-out statistics, <code>"parallel"</code> updates all samples from
 the same statistics. Default is <code>NULL</code>, i.e. <code>"sequential"</code> for the sparse
-cluster-specific covariance and <code>"parallel"</code> otherwise (the only one
-implemented for the other models)</p></dd>
+and laplace cluster-specific covariances and <code>"parallel"</code> otherwise (the
+only one implemented for the other models)</p></dd>
 
 
 <dt id="arg-fixed-alpha">fixed_alpha<a class="anchor" aria-label="anchor" href="#arg-fixed-alpha"></a></dt>
@@ -190,6 +191,11 @@ Gamma prior and is updated</p></dd>
 <li><p><code>Iterations</code>: Number of iterations required for convergence</p></li>
 <li><p><code>PCA_viz</code>: A PCA <code>[ggplot2]</code> plot to visualize the clustering of data based on cluster labels</p></li>
 <li><p><code>ELBO_viz</code>: A line <code>[ggplot2]</code> plot to visualize the ELBO optimisation</p></li>
+<li><p><code>Model_selection</code>: for the Laplace model with <code>laplace_warm_start</code>, the
+start (<code>"initialisation"</code> or <code>"diagonal optimum"</code>) and final ELBO of each
+fit</p></li>
+<li><p><code>Empirical_Bayes_estimates</code>: values of the heuristic <code><a href="eBa0.html">eBa0()</a></code> for each
+initialisation, when the Gamma priors of the Sparse DPMM are not given</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -281,8 +287,10 @@ posterior update of covariance for the DP mean parameters</dt>
 </dl></li>
 <li><p><em>Cholesky-decomposition</em> Precision matrix \(L L^T\), with
 \(L\) lower triangular, independent Gamma priors on the squared
-diagonal elements and Normal priors with mean 0 on the off-diagonal
-elements of \(L\). We need the following additional arguments:</p><dl><dt><code>prior_shape_diag_decomp</code>: a non-negative scalar as the shape
+diagonal elements and, given \(L_{dd}\), Normal priors with mean
+\(L_{dd} \mu_{0,jd}\) on the off-diagonal elements \(L_{jd}\),
+\(j &gt; d\), so that \(L_{jd}/L_{dd}\) has prior mean
+\(\mu_{0,jd}\). We need the following additional arguments:</p><dl><dt><code>prior_shape_diag_decomp</code>: a non-negative scalar as the shape
 parameter of Gamma prior for the squared diagonal elements of
 the Cholesky factor</dt>
 <dd></dd>
@@ -295,6 +303,13 @@ the Cholesky factor</dt>
 <dt><code>prior_var_offdiag_decomp</code>: a non-negative scalar as the
 variance parameter of Normal prior for off-diagonal elements of
 the Cholesky factor</dt>
+<dd></dd>
+
+<dt><code>prior_mean_offdiag_decomp</code>: optional, the prior means
+\(\mu_0\) of the ratios \(L_{jd}/L_{dd}\): a scalar, a
+vector of length \(D(D-1)/2\) (the lower triangle, column by
+column) or a \(D \times D\) matrix (its lower triangle is
+used). Default is 0</dt>
 <dd></dd>
 
 <dt><code>post_shape_diag_decomp</code>: initial value for posterior update
@@ -375,9 +390,10 @@ covariance matrix of the DP mean parameters</dt>
 </dl></li>
 <li><p><em>Cholesky prior</em> (<code>"off-diagonal normal"</code>) Cluster
 precision matrices \(L_k L_k^T\), with \(L_k\) lower triangular,
-independent Gamma priors on the squared diagonal elements and Normal
-priors with mean 0 on the off-diagonal elements of \(L_k\). We need the
-following additional arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
+independent Gamma priors on the squared diagonal elements and, given
+the diagonal, Normal priors on the off-diagonal elements of \(L_k\)
+such that \(L_{k,jd}/L_{k,dd}\) has prior mean \(\mu_{0,jd}\).
+We need the following additional arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
 parameters for cluster-specific Gamma priors of the squared
 diagonal elements</dt>
 <dd></dd>
@@ -389,6 +405,12 @@ diagonal elements</dt>
 
 <dt><code>prior_var_offd_cs_cov</code>: a non-negative scalar as variance
 parameter of the Normal priors of the off-diagonal elements</dt>
+<dd></dd>
+
+<dt><code>prior_mean_offd_cs_cov</code>: optional, the prior means
+\(\mu_0\) of the ratios \(L_{k,jd}/L_{k,dd}\), the same for
+all clusters: a scalar, a vector of length \(D(D-1)/2\) or a
+\(D \times D\) matrix. Default is 0</dt>
 <dd></dd>
 
 <dt><code>post_shape_d_cs_cov</code>: initial value for posterior update of
@@ -405,6 +427,39 @@ covariance matrix of the DP mean parameters</dt>
 
 
 </dl></li>
+<li><p><em>Laplace Cholesky prior</em> (<code>"laplace"</code>) Cluster
+precision matrices \(L_k L_k^T\), with \(L_k\) lower triangular,
+independent Gamma priors on the squared diagonal elements and
+Laplace priors with rate \(\lambda\) on the off-diagonal elements of
+\(L_k\), and a Gamma prior on \(\lambda^2\). Same arguments as the
+Cholesky prior without <code>prior_var_offd_cs_cov</code>, and optionally:</p><dl><dt><code>prior_shape_lambda2</code>, <code>prior_rate_lambda2</code>: shape
+and rate of the Gamma prior on \(\lambda^2\). Default is 1
+and <code>1/(4 D)</code>, i.e. a prior mean of \(4D\)</dt>
+<dd></dd>
+
+<dt><code>laplace_lambda</code>: <code>"shared"</code> (default) for one
+\(\lambda\) for all clusters, <code>"cluster"</code> for one per
+cluster</dt>
+<dd></dd>
+
+<dt><code>laplace_warm_start</code>: if <code>TRUE</code> (default), the Sparse
+DPMM is fitted first, with sequential updates, and the Laplace
+model is started from its optimum; <code>prior_shape_d_cs_cov</code>
+must then be the same for all variables of a cluster. With
+<code>"both"</code>, the Laplace model is also started from the
+initialisations and the fit with the largest ELBO is returned.
+With <code>FALSE</code>, it is started from the initialisations</dt>
+<dd></dd>
+
+<dt><code>laplace_tol</code>: relative tolerance on the ELBO of the
+updates for fixed allocations. Default is 1e-6</dt>
+<dd></dd>
+
+
+</dl><p>For fixed allocations, the off-diagonal variances and \(\lambda^2\)
+are updated to convergence, with SQUAREM extrapolation. Sequential
+updates hold the regressions of the Cholesky factors and the variances
+of their Laplace mixtures fixed during a sweep.</p></li>
 </ul></li>
 </ul></div>
 

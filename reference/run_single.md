@@ -98,8 +98,9 @@ run_single(
   either Inverse-Wishart ('IW') or Cholesky-decomposed ('decomposed').
   For unknown, full and cluster-specific covariance matrix, choice of
   matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma and
-  Laplace distributed ('sparse') or Cholesky factor with element-wise
-  Gamma and Normal priors ('off-diagonal normal')
+  Laplace distributed ('sparse'), Cholesky factor with element-wise
+  Gamma and Normal priors ('off-diagonal normal') or Cholesky factor
+  with element-wise Gamma and Laplace priors ('laplace')
 
 - maxit:
 

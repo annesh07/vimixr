@@ -212,7 +212,7 @@ summary(res)
 
 ![](vimixr_userguide_files/figure-html/cssparse-1.png)
 
-## Cluster-specific variance with Cholesky priors
+## Cluster-specific variance with Normal-Gamma priors
 
 ``` r
 

@@ -24,7 +24,7 @@ cvi_npmm(
   covariance_type = "full",
   fixed_variance = FALSE,
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace"),
   update = NULL,
   fixed_alpha = FALSE,
   ...
@@ -116,16 +116,17 @@ cvi_npmm(
   either Inverse-Wishart ('IW') or Cholesky-decomposed ('decomposed').
   For unknown, full and cluster-specific covariance matrix, choice of
   matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma and
-  Laplace distributed ('sparse') or Cholesky factor with element-wise
-  Gamma and Normal priors ('off-diagonal normal')
+  Laplace distributed ('sparse'), Cholesky factor with element-wise
+  Gamma and Normal priors ('off-diagonal normal') or Cholesky factor
+  with element-wise Gamma and Laplace priors ('laplace')
 
 - update:
 
   allocation update: `"sequential"` updates the samples one at a time
   from leave-one-out statistics, `"parallel"` updates all samples from
   the same statistics. Default is `NULL`, i.e. `"sequential"` for the
-  sparse cluster-specific covariance and `"parallel"` otherwise (the
-  only one implemented for the other models)
+  sparse and laplace cluster-specific covariances and `"parallel"`
+  otherwise (the only one implemented for the other models)
 
 - fixed_alpha:
 
@@ -161,6 +162,15 @@ cvi_npmm(
   based on cluster labels
 
 - `ELBO_viz`: A line `[ggplot2]` plot to visualize the ELBO optimisation
+
+- `Model_selection`: for the Laplace model with `laplace_warm_start`,
+  the start (`"initialisation"` or `"diagonal optimum"`) and final ELBO
+  of each fit
+
+- `Empirical_Bayes_estimates`: values of the heuristic
+  [`eBa0()`](https://annesh07.github.io/vimixr/reference/eBa0.md) for
+  each initialisation, when the Gamma priors of the Sparse DPMM are not
+  given
 
 ## Details
 
@@ -221,8 +231,10 @@ input arguments in `...` when calling `cvi_npmm()`:
 
   - *Cholesky-decomposition* Precision matrix \\L L^T\\, with \\L\\
     lower triangular, independent Gamma priors on the squared diagonal
-    elements and Normal priors with mean 0 on the off-diagonal elements
-    of \\L\\. We need the following additional arguments:
+    elements and, given \\L\_{dd}\\, Normal priors with mean \\L\_{dd}
+    \mu\_{0,jd}\\ on the off-diagonal elements \\L\_{jd}\\, \\j \> d\\,
+    so that \\L\_{jd}/L\_{dd}\\ has prior mean \\\mu\_{0,jd}\\. We need
+    the following additional arguments:
 
     - `prior_shape_diag_decomp`: a non-negative scalar as the shape
       parameter of Gamma prior for the squared diagonal elements of the
@@ -233,6 +245,10 @@ input arguments in `...` when calling `cvi_npmm()`:
     - `prior_var_offdiag_decomp`: a non-negative scalar as the variance
       parameter of Normal prior for off-diagonal elements of the
       Cholesky factor:
+    - `prior_mean_offdiag_decomp`: optional, the prior means \\\mu_0\\
+      of the ratios \\L\_{jd}/L\_{dd}\\: a scalar, a vector of length
+      \\D(D-1)/2\\ (the lower triangle, column by column) or a \\D
+      \times D\\ matrix (its lower triangle is used). Default is 0:
     - `post_shape_diag_decomp`: initial value for posterior update of
       the shape parameter for diagonal elements:
     - `post_rate_diag_decomp`: initial value for posterior update of the
@@ -280,9 +296,10 @@ input arguments in `...` when calling `cvi_npmm()`:
 
   - *Cholesky prior* (`"off-diagonal normal"`) Cluster precision
     matrices \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent
-    Gamma priors on the squared diagonal elements and Normal priors with
-    mean 0 on the off-diagonal elements of \\L_k\\. We need the
-    following additional arguments:
+    Gamma priors on the squared diagonal elements and, given the
+    diagonal, Normal priors on the off-diagonal elements of \\L_k\\ such
+    that \\L\_{k,jd}/L\_{k,dd}\\ has prior mean \\\mu\_{0,jd}\\. We need
+    the following additional arguments:
 
     - `prior_shape_d_cs_cov`: a non-negative vector as shape parameters
       for cluster-specific Gamma priors of the squared diagonal
@@ -291,12 +308,43 @@ input arguments in `...` when calling `cvi_npmm()`:
       cluster-specific Gamma prior of the squared diagonal elements:
     - `prior_var_offd_cs_cov`: a non-negative scalar as variance
       parameter of the Normal priors of the off-diagonal elements:
+    - `prior_mean_offd_cs_cov`: optional, the prior means \\\mu_0\\ of
+      the ratios \\L\_{k,jd}/L\_{k,dd}\\, the same for all clusters: a
+      scalar, a vector of length \\D(D-1)/2\\ or a \\D \times D\\
+      matrix. Default is 0:
     - `post_shape_d_cs_cov`: initial value for posterior update of the
       diagonal shape parameters:
     - `post_rate_d_cs_cov`: initial value for posterior update of the
       diagonal rate parameters:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
+
+  - *Laplace Cholesky prior* (`"laplace"`) Cluster precision matrices
+    \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent Gamma
+    priors on the squared diagonal elements and Laplace priors with rate
+    \\\lambda\\ on the off-diagonal elements of \\L_k\\, and a Gamma
+    prior on \\\lambda^2\\. Same arguments as the Cholesky prior without
+    `prior_var_offd_cs_cov`, and optionally:
+
+    - `prior_shape_lambda2`, `prior_rate_lambda2`: shape and rate of the
+      Gamma prior on \\\lambda^2\\. Default is 1 and `1/(4 D)`, i.e. a
+      prior mean of \\4D\\:
+    - `laplace_lambda`: `"shared"` (default) for one \\\lambda\\ for all
+      clusters, `"cluster"` for one per cluster:
+    - `laplace_warm_start`: if `TRUE` (default), the Sparse DPMM is
+      fitted first, with sequential updates, and the Laplace model is
+      started from its optimum; `prior_shape_d_cs_cov` must then be the
+      same for all variables of a cluster. With `"both"`, the Laplace
+      model is also started from the initialisations and the fit with
+      the largest ELBO is returned. With `FALSE`, it is started from the
+      initialisations:
+    - `laplace_tol`: relative tolerance on the ELBO of the updates for
+      fixed allocations. Default is 1e-6:
+
+    For fixed allocations, the off-diagonal variances and \\\lambda^2\\
+    are updated to convergence, with SQUAREM extrapolation. Sequential
+    updates hold the regressions of the Cholesky factors and the
+    variances of their Laplace mixtures fixed during a sweep.
 
 ## Examples
 

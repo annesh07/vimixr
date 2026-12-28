@@ -9,7 +9,7 @@ CVI_update_function(
   fixed_variance = FALSE,
   covariance_type = "diagonal",
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace"),
   X,
   inverts,
   params
@@ -40,8 +40,8 @@ CVI_update_function(
   character string specifying the type of prior distribution for the
   covariance when cluster_specific_covariance is `TRUE`. Can be either
   `"IW"` or `"decomposed"` if `cluster_specific_covariance` is `FALSE`,
-  and can be either `"IW"`, `"sparse"` or `"off-diagonal normal"`
-  otherwise.
+  and can be either `"IW"`, `"sparse"`, `"off-diagonal normal"` or
+  `"laplace"` otherwise.
 
 - X:
 
