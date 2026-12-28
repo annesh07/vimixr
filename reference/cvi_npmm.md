@@ -24,7 +24,7 @@ cvi_npmm(
   covariance_type = "full",
   fixed_variance = FALSE,
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace"),
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
   update = NULL,
   fixed_alpha = FALSE,
   ...
@@ -115,18 +115,17 @@ cvi_npmm(
   For unknown and full covariance matrix, choice of matrix prior is
   either Inverse-Wishart ('IW') or Cholesky-decomposed ('decomposed').
   For unknown, full and cluster-specific covariance matrix, choice of
-  matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma and
-  Laplace distributed ('sparse'), Cholesky factor with element-wise
-  Gamma and Normal priors ('off-diagonal normal') or Cholesky factor
-  with element-wise Gamma and Laplace priors ('laplace')
+  matrix prior is either Inverse-Wishart ('IW'), Cholesky factor with
+  element-wise Gamma and Laplace priors ('sparse') or Cholesky factor
+  with element-wise Gamma and Normal priors ('off-diagonal normal')
 
 - update:
 
   allocation update: `"sequential"` updates the samples one at a time
   from leave-one-out statistics, `"parallel"` updates all samples from
   the same statistics. Default is `NULL`, i.e. `"sequential"` for the
-  sparse and laplace cluster-specific covariances and `"parallel"`
-  otherwise (the only one implemented for the other models)
+  sparse cluster-specific covariance and `"parallel"` otherwise (the
+  only one implemented for the other models)
 
 - fixed_alpha:
 
@@ -163,13 +162,13 @@ cvi_npmm(
 
 - `ELBO_viz`: A line `[ggplot2]` plot to visualize the ELBO optimisation
 
-- `Model_selection`: for the Laplace model with `laplace_warm_start`,
-  the start (`"initialisation"` or `"diagonal optimum"`) and final ELBO
-  of each fit
+- `Model_selection`: for the sparse model with `warm_start`, the start
+  (`"initialisation"` or `"diagonal optimum"`) and final ELBO of each
+  fit
 
 - `Empirical_Bayes_estimates`: values of the heuristic
   [`eBa0()`](https://annesh07.github.io/vimixr/reference/eBa0.md) for
-  each initialisation, when the Gamma priors of the Sparse DPMM are not
+  each initialisation, when the Gamma priors of the sparse model are not
   given
 
 ## Details
@@ -274,25 +273,50 @@ input arguments in `...` when calling `cvi_npmm()`:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
 
-  - *Element-wise Gamma and Laplace prior* We need the following
-    additional arguments:
+  - *Sparse prior* (`"sparse"`) Cluster precision matrices \\L_k
+    L_k^T\\, with \\L_k\\ lower triangular, independent Gamma priors on
+    the squared diagonal elements and Laplace priors with rate
+    \\\lambda\\ on the off-diagonal elements of \\L_k\\, so that small
+    dependencies are shrunk towards 0, and a Gamma prior on
+    \\\lambda^2\\. The precisions are positive definite. We need the
+    following additional arguments:
 
     - `prior_shape_d_cs_cov`: a non-negative vector as shape parameters
-      for cluster-specific Gamma priors of the diagonal elements:
-    - `prior_rate_d_cs_cov`: a non-negative matrix as rate parameter for
-      cluster-specific Gamma prior of the diagonal elements:
-    - `prior_var_offd_cs_cov`: a non-negative vector as variance
-      parameter for cluster-specific Laplace priors of the off-diagonal
+      for cluster-specific Gamma priors of the squared diagonal
       elements:
+    - `prior_rate_d_cs_cov`: a non-negative matrix as rate parameter for
+      cluster-specific Gamma prior of the squared diagonal elements:
     - `post_shape_d_cs_cov`: initial value for posterior update of the
       diagonal shape parameters:
     - `post_rate_d_cs_cov`: initial value for posterior update of the
       diagonal rate parameters:
-    - `post_var_offd_cs_cov`: initial value for sum, squared sum and log
-      sum of the off-diagonal variance parameters for computation
-      purpose, strictly positive:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
+
+    If `prior_shape_d_cs_cov` or `prior_rate_d_cs_cov` is `NULL`, both
+    are set to the heuristic value of
+    [`eBa0()`](https://annesh07.github.io/vimixr/reference/eBa0.md) for
+    each initialisation. Optional arguments:
+
+    - `prior_shape_lambda2`, `prior_rate_lambda2`: shape and rate of the
+      Gamma prior on \\\lambda^2\\. Default is 1 and `1/(4 D)`, i.e. a
+      prior mean of \\4D\\:
+    - `laplace_lambda`: `"shared"` (default) for one \\\lambda\\ for all
+      clusters, `"cluster"` for one per cluster:
+    - `warm_start`: if `TRUE` (default), the model with diagonal
+      precisions is fitted first, with sequential updates, and the
+      sparse model is started from its optimum; this needs
+      `prior_shape_d_cs_cov` to be the same for all variables of a
+      cluster. With `"both"`, the sparse model is also started from the
+      initialisations and the fit with the largest ELBO is returned.
+      With `FALSE`, it is started from the initialisations:
+    - `laplace_tol`: relative tolerance on the ELBO of the updates for
+      fixed allocations. Default is 1e-6:
+
+    For fixed allocations, the off-diagonal variances and \\\lambda^2\\
+    are updated to convergence, with SQUAREM extrapolation. Sequential
+    updates hold the regressions of the Cholesky factors and the
+    variances of their Laplace mixtures fixed during a sweep.
 
   - *Cholesky prior* (`"off-diagonal normal"`) Cluster precision
     matrices \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent
@@ -319,33 +343,6 @@ input arguments in `...` when calling `cvi_npmm()`:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
 
-  - *Laplace Cholesky prior* (`"laplace"`) Cluster precision matrices
-    \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent Gamma
-    priors on the squared diagonal elements and Laplace priors with rate
-    \\\lambda\\ on the off-diagonal elements of \\L_k\\, and a Gamma
-    prior on \\\lambda^2\\. Same arguments as the Cholesky prior without
-    `prior_var_offd_cs_cov`, and optionally:
-
-    - `prior_shape_lambda2`, `prior_rate_lambda2`: shape and rate of the
-      Gamma prior on \\\lambda^2\\. Default is 1 and `1/(4 D)`, i.e. a
-      prior mean of \\4D\\:
-    - `laplace_lambda`: `"shared"` (default) for one \\\lambda\\ for all
-      clusters, `"cluster"` for one per cluster:
-    - `laplace_warm_start`: if `TRUE` (default), the Sparse DPMM is
-      fitted first, with sequential updates, and the Laplace model is
-      started from its optimum; `prior_shape_d_cs_cov` must then be the
-      same for all variables of a cluster. With `"both"`, the Laplace
-      model is also started from the initialisations and the fit with
-      the largest ELBO is returned. With `FALSE`, it is started from the
-      initialisations:
-    - `laplace_tol`: relative tolerance on the ELBO of the updates for
-      fixed allocations. Default is 1e-6:
-
-    For fixed allocations, the off-diagonal variances and \\\lambda^2\\
-    are updated to convergence, with SQUAREM extrapolation. Sequential
-    updates hold the regressions of the Cholesky factors and the
-    variances of their Laplace mixtures fixed during a sweep.
-
 ## Examples
 
 ``` r
@@ -365,89 +362,89 @@ res <- cvi_npmm(X, variational_params = 20, prior_shape_alpha = 0.001,
          post_precision_scalar_eta = matrix(0.001, 20, 1),
          cov_data = diag(ncol(X)))
 #> outer loop: 1
-#> -8.60816065795372-306.851594228977-175.004336924803-458.048700084738321.913982761104
+#> -8.60816065795372-306.807514103312-175.004336924803-458.048700084738321.913982761104
 #> outer loop: 2
-#> -8.53468416286445-300.514569272537-175.963727425412-457.086966858262321.710324945513
+#> -8.53468416286445-299.509982023636-175.963727425412-457.086966858262321.710324945513
 #> outer loop: 3
-#> -8.45643281005211-292.296463046681-175.970634282556-457.079527184733317.704875917189
+#> -8.45643281005211-290.609199483684-175.970634282556-457.079527184733317.704875917189
 #> outer loop: 4
-#> -8.37229194751676-282.602726756315-176.807074475268-456.237289983976316.503636230871
+#> -8.37229194751676-280.768382831163-176.807074475268-456.237289983976316.503636230871
 #> outer loop: 5
-#> -8.28184016976582-271.801216510151-177.04651944487-455.954082933652312.879408458546
+#> -8.28184016976582-270.276396421786-177.04651944487-455.954082933652312.879408458546
 #> outer loop: 6
-#> -8.18486661617305-260.657318175981-178.10179348495-454.351698839369311.662183540093
+#> -8.18486661617305-259.521078864375-178.10179348495-454.351698839369311.662183540093
 #> outer loop: 7
-#> -8.08102432904375-251.04521892113-179.35806859347-445.562567766076310.029466735812
+#> -8.08102432904375-249.972830749701-179.35806859347-445.562567766076310.029466735812
 #> outer loop: 8
-#> -8.08062987039814-253.961780647455-180.270598520726-370.308132249337297.375695059866
+#> -8.08062987039814-253.206351444264-180.270598520726-370.308132249337297.375695059866
 #> outer loop: 9
-#> -8.07963482148754-251.856843636645-180.956454688128-245.80200794967255.497727220326
+#> -8.07963482148754-251.592358225759-180.956454688128-245.80200794967255.497727220326
 #> outer loop: 10
-#> -7.96908032952691-240.17477438021-181.334526896091-225.301119805132243.834864641373
+#> -7.96908032952691-238.853982174549-181.334526896091-225.301119805132243.834864641373
 #> outer loop: 11
-#> -7.84480794999375-230.150331494328-181.961674348935-223.439724122735239.268032240048
+#> -7.84480794999375-229.423643949894-181.961674348935-223.439724122735239.268032240048
 #> outer loop: 12
-#> -7.84355374495069-220.995330240178-182.527600695818-222.786104340362239.177282277043
+#> -7.84355374495069-220.964655252661-182.527600695818-222.786104340362239.177282277043
 #> outer loop: 13
-#> -7.5589758092654-212.17169501622-183.955469087907-221.359144746157236.675758196033
+#> -7.5589758092654-210.49284915978-183.955469087907-221.359144746157236.675758196033
 #> outer loop: 14
-#> -7.38639814233001-203.652610090555-183.98210346545-221.332965391451232.907526501684
+#> -7.38639814233001-202.516509751241-183.98210346545-221.332965391451232.907526501684
 #> outer loop: 15
-#> -7.38471835784369-196.601432903101-185.713844367359-219.593920252663236.280713712061
+#> -7.38471835784369-196.40996111875-185.713844367359-219.593920252663236.280713712061
 #> outer loop: 16
-#> -7.38435501374035-189.925860703251-186.746832201676-218.55323854614235.72634910537
+#> -7.38435501374035-189.903502663487-186.746832201676-218.55323854614235.72634910537
 #> outer loop: 17
-#> -7.1875973062574-182.890172607606-186.943211500186-218.354304121946230.664637847227
+#> -7.1875973062574-182.052197589201-186.943211500186-218.354304121946230.664637847227
 #> outer loop: 18
-#> -7.18622693807277-175.483795649236-186.949398906205-218.346207946853225.924058863158
+#> -7.18622693807277-175.282170397253-186.949398906205-218.346207946853225.924058863158
 #> outer loop: 19
-#> -6.95179991437909-168.791586849727-187.756446433534-217.536566057774225.193126654881
+#> -6.95179991437909-167.931157368808-187.756446433534-217.536566057774225.193126654881
 #> outer loop: 20
-#> -6.66170610190448-162.899002511629-187.95006747229-217.341550209815221.641957660278
+#> -6.66170610190448-161.658367600924-187.95006747229-217.341550209815221.641957660278
 #> outer loop: 21
-#> -6.66025833029301-158.140844245869-188.845819288172-216.445335056806222.936511701379
+#> -6.66025833029301-157.828567393166-188.845819288172-216.445335056806222.936511701379
 #> outer loop: 22
-#> -6.65986822996162-154.763589517713-189.301930814515-215.98722292645223.89981184015
+#> -6.65986822996162-154.678769407938-189.301930814515-215.98722292645223.89981184015
 #> outer loop: 23
-#> -6.65986445894581-151.608983531882-189.931700891924-215.352453002828222.191605815407
+#> -6.65986445894581-151.526197600852-189.931700891924-215.352453002828222.191605815407
 #> outer loop: 24
-#> -6.65986445894581-147.933790971448-189.93176188128-215.352039886349219.059401957634
+#> -6.65986445894581-147.851005040418-189.93176188128-215.352039886349219.059401957634
 #> outer loop: 25
-#> -6.65986445894581-143.704743732679-189.931866211832-215.351372965703215.48955497503
+#> -6.65986445894581-143.621957801649-189.931866211832-215.351372965703215.48955497503
 #> outer loop: 26
-#> -6.65986445894581-138.950854713904-189.932070832908-215.35037719961211.545436371168
+#> -6.65986445894581-138.868068782874-189.932070832908-215.35037719961211.545436371168
 #> outer loop: 27
-#> -6.28137049649318-134.105487197008-189.932573262838-215.348771955411207.20413571668
+#> -6.28137049649318-132.704402324026-189.932573262838-215.348771955411207.20413571668
 #> outer loop: 28
-#> -6.27989216424794-128.746762197226-189.934763642337-215.345381854417203.312417841036
+#> -6.27989216424794-128.159614930991-189.934763642337-215.345381854417203.312417841036
 #> outer loop: 29
-#> -6.27922835575008-124.249633687862-189.985613225955-215.285808729649201.680877449341
+#> -6.27922835575008-124.073489042432-189.985613225955-215.285808729649201.680877449341
 #> outer loop: 30
-#> -6.27918832500842-120.487007343429-190.931599197801-214.337665649814201.191259213677
+#> -6.27918832500842-120.331368183418-190.931599197801-214.337665649814201.191259213677
 #> outer loop: 31
-#> -6.27918832500842-116.318655281763-190.931643802049-214.336802149645197.536385279332
+#> -6.27918832500842-116.163016121751-190.931643802049-214.336802149645197.536385279332
 #> outer loop: 32
-#> -6.27918832500842-111.646227262849-190.931714186722-214.335902445643193.486762624172
+#> -6.27918832500842-111.490588102838-190.931714186722-214.335902445643193.486762624172
 #> outer loop: 33
-#> -6.27918832500842-106.47404278079-190.931838602677-214.334762001102189.087726008524
+#> -6.27918832500842-106.318403620778-190.931838602677-214.334762001102189.087726008524
 #> outer loop: 34
-#> -6.27918832500842-100.888486892078-190.932101625915-214.333217393738184.486559429347
+#> -6.27918832500842-100.732847732067-190.932101625915-214.333217393738184.486559429347
 #> outer loop: 35
-#> -5.72294465213596-95.6866131506549-190.932862142234-214.330825107478179.734801123483
+#> -5.72294465213596-94.1270500764884-190.932862142234-214.330825107478179.734801123483
 #> outer loop: 36
-#> -5.72175129642472-90.1828272807315-190.938225113814-214.323481107354176.350789358488
+#> -5.72175129642472-89.5968345753172-190.938225113814-214.323481107354176.350789358488
 #> outer loop: 37
-#> -5.72145716018614-86.5744108475813-191.708674939348-213.550816831822177.667786748268
+#> -5.72145716018614-86.2080165014815-191.708674939348-213.550816831822177.667786748268
 #> outer loop: 38
-#> -5.72145659467775-83.3832703067974-191.931789639739-213.327216150579175.280853519521
+#> -5.72145659467775-83.0170976398391-191.931789639739-213.327216150579175.280853519521
 #> outer loop: 39
-#> -5.72145659467775-79.9614406315739-191.93213512019-213.327407176504172.645622537738
+#> -5.72145659467775-79.5952679646155-191.93213512019-213.327407176504172.645622537738
 #> outer loop: 40
-#> -4.64724532278716-78.2921366598259-191.933393933635-213.327096751333169.841000540481
+#> -4.64724532278716-75.5732752023491-191.933393933635-213.327096751333169.841000540481
 #> outer loop: 41
-#> -4.64642925725884-75.4448532654059-191.955280853378-213.306465946033169.922920902302
+#> -4.64642925725884-74.016858842737-191.955280853378-213.306465946033169.922920902302
 #> outer loop: 42
-#> -4.64635617872147-75.3360138082761-192.92201563586-212.341972610406173.321287889043
+#> -4.64635617872147-73.8716660880702-192.92201563586-212.341972610406173.321287889043
  summary(res)
 #>              Length Class           Mode     
 #> posterior    5      -none-          list     

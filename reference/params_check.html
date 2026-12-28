@@ -48,7 +48,7 @@
 <span>  fixed_variance <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  covariance_type <span class="op">=</span> <span class="st">"diagonal"</span>,</span>
 <span>  cluster_specific_covariance <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  variance_prior_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"IW"</span>, <span class="st">"decomposed"</span>, <span class="st">"sparse"</span>, <span class="st">"off-diagonal normal"</span>, <span class="st">"laplace"</span><span class="op">)</span></span>
+<span>  variance_prior_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"IW"</span>, <span class="st">"decomposed"</span>, <span class="st">"sparse"</span>, <span class="st">"off-diagonal normal"</span><span class="op">)</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -76,8 +76,9 @@ or not; can be TRUE or FALSE</p></dd>
 <dt id="arg-variance-prior-type">variance_prior_type<a class="anchor" aria-label="anchor" href="#arg-variance-prior-type"></a></dt>
 <dd><p>prior distribution for the covariance matrix; can
 be "IW" or "decomposed" when cluster_specific_covariance = FALSE,
-or can be "IW", "sparse", "off-diagonal normal" or "laplace"
-otherwise</p></dd>
+or can be "IW", "sparse" or "off-diagonal normal" otherwise
+("sparse_diagonal", the diagonal Sparse DPMM, is used internally to start
+the sparse model)</p></dd>
 
 </dl></div>
     <div class="section level2">

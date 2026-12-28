@@ -181,7 +181,7 @@ summary(res)
 
 ![](vimixr_userguide_files/figure-html/csiw-1.png)
 
-## Cluster-specific sparse Variance
+## Cluster-specific sparse variance
 
 ``` r
 
@@ -194,19 +194,18 @@ summary(res)
            covariance_type="full",fixed_variance=FALSE,
            cluster_specific_covariance = TRUE,
            variance_prior_type = "sparse",
-           prior_shape_d_cs_cov = matrix(rep(100, 20), nrow = 1, ncol = 20),
-           prior_rate_d_cs_cov = matrix(rep(100, 20*ncol(X)), 20, ncol(X)),
-           prior_var_offd_cs_cov = 1000,
+           prior_shape_d_cs_cov = matrix(1, nrow = 1, ncol = 20),
+           prior_rate_d_cs_cov = matrix(1, 20, ncol(X)),
            post_shape_d_cs_cov = matrix(0.001, 1, 20),
            post_rate_d_cs_cov = matrix(0.001, 20, ncol(X)),
-           post_var_offd_cs_cov = matrix(0.001, 20, 3),
-           scaling_cov_eta = nrow(X))
+           scaling_cov_eta = 1)
   summary(res)
-#>              Length Class           Mode     
-#> posterior    8      -none-          list     
-#> optimisation 3      -none-          list     
-#> ELBO_viz     1      ggplot2::ggplot object   
-#> Seed_used    1      -none-          character
+#>                 Length Class           Mode     
+#> posterior       7      -none-          list     
+#> optimisation    5      -none-          list     
+#> Model_selection 3      data.frame      list     
+#> ELBO_viz        1      ggplot2::ggplot object   
+#> Seed_used       1      -none-          character
   plot(res)
 ```
 

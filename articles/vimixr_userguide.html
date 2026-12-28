@@ -224,7 +224,7 @@ D = 2 dimensions and K = 2 clusters.</p>
 <p><img src="vimixr_userguide_files/figure-html/csiw-1.png" class="r-plt" alt="" width="672"></p>
 </div>
 <div class="section level2">
-<h2 id="cluster-specific-sparse-variance">Cluster-specific sparse Variance<a class="anchor" aria-label="anchor" href="#cluster-specific-sparse-variance"></a>
+<h2 id="cluster-specific-sparse-variance">Cluster-specific sparse variance<a class="anchor" aria-label="anchor" href="#cluster-specific-sparse-variance"></a>
 </h2>
 <div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span> <span class="va">res</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/cvi_npmm.html">cvi_npmm</a></span><span class="op">(</span><span class="va">X</span>, variational_params <span class="op">=</span> <span class="fl">20</span>, prior_shape_alpha <span class="op">=</span> <span class="fl">0.001</span>,</span>
@@ -236,19 +236,18 @@ D = 2 dimensions and K = 2 clusters.</p>
 <span>           covariance_type<span class="op">=</span><span class="st">"full"</span>,fixed_variance<span class="op">=</span><span class="cn">FALSE</span>,</span>
 <span>           cluster_specific_covariance <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>           variance_prior_type <span class="op">=</span> <span class="st">"sparse"</span>,</span>
-<span>           prior_shape_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">100</span>, <span class="fl">20</span><span class="op">)</span>, nrow <span class="op">=</span> <span class="fl">1</span>, ncol <span class="op">=</span> <span class="fl">20</span><span class="op">)</span>,</span>
-<span>           prior_rate_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">100</span>, <span class="fl">20</span><span class="op">*</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">ncol</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span><span class="op">)</span>, <span class="fl">20</span>, <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">ncol</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>           prior_var_offd_cs_cov <span class="op">=</span> <span class="fl">1000</span>,</span>
+<span>           prior_shape_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, nrow <span class="op">=</span> <span class="fl">1</span>, ncol <span class="op">=</span> <span class="fl">20</span><span class="op">)</span>,</span>
+<span>           prior_rate_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">20</span>, <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">ncol</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span><span class="op">)</span>,</span>
 <span>           post_shape_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">0.001</span>, <span class="fl">1</span>, <span class="fl">20</span><span class="op">)</span>,</span>
 <span>           post_rate_d_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">0.001</span>, <span class="fl">20</span>, <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">ncol</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span><span class="op">)</span>,</span>
-<span>           post_var_offd_cs_cov <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fl">0.001</span>, <span class="fl">20</span>, <span class="fl">3</span><span class="op">)</span>,</span>
-<span>           scaling_cov_eta <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span><span class="op">)</span></span>
+<span>           scaling_cov_eta <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary</a></span><span class="op">(</span><span class="va">res</span><span class="op">)</span></span>
-<span><span class="co">#&gt;              Length Class           Mode     </span></span>
-<span><span class="co">#&gt; posterior    8      -none-          list     </span></span>
-<span><span class="co">#&gt; optimisation 3      -none-          list     </span></span>
-<span><span class="co">#&gt; ELBO_viz     1      ggplot2::ggplot object   </span></span>
-<span><span class="co">#&gt; Seed_used    1      -none-          character</span></span>
+<span><span class="co">#&gt;                 Length Class           Mode     </span></span>
+<span><span class="co">#&gt; posterior       7      -none-          list     </span></span>
+<span><span class="co">#&gt; optimisation    5      -none-          list     </span></span>
+<span><span class="co">#&gt; Model_selection 3      data.frame      list     </span></span>
+<span><span class="co">#&gt; ELBO_viz        1      ggplot2::ggplot object   </span></span>
+<span><span class="co">#&gt; Seed_used       1      -none-          character</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">res</span><span class="op">)</span></span></code></pre></div>
 <p><img src="vimixr_userguide_files/figure-html/cssparse-1.png" class="r-plt" alt="" width="672"></p>
 </div>
