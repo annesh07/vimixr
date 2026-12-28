@@ -115,23 +115,23 @@
 #'      \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 #'            covariance matrix of the DP mean parameters}{}
 #'    }
-#'    \item \emph{Element-wise Gamma and Normal prior} We need the following
-#'    additional arguments: \describe{
+#'    \item \emph{Cholesky prior} (\code{"off-diagonal normal"}) Cluster
+#'    precision matrices \eqn{L_k L_k^T}, with \eqn{L_k} lower triangular,
+#'    independent Gamma priors on the squared diagonal elements and Normal
+#'    priors with mean 0 on the off-diagonal elements of \eqn{L_k}. We need the
+#'    following additional arguments: \describe{
 #'      \item{\code{prior_shape_d_cs_cov}: a non-negative vector as shape
-#'            parameters for cluster-specific Gamma priors of the diagonal
-#'            elements}{}
+#'            parameters for cluster-specific Gamma priors of the squared
+#'            diagonal elements}{}
 #'      \item{\code{prior_rate_d_cs_cov}: a non-negative matrix as rate
-#'            parameter for cluster-specific Gamma prior of the diagonal
-#'            elements}{}
+#'            parameter for cluster-specific Gamma prior of the squared
+#'            diagonal elements}{}
 #'      \item{\code{prior_var_offd_cs_cov}: a non-negative scalar as variance
-#'            parameter for cluster-specific Normal priors of the off-diagonal
-#'            elements}{}
+#'            parameter of the Normal priors of the off-diagonal elements}{}
 #'      \item{\code{post_shape_d_cs_cov}: initial value for posterior update of
 #'            the diagonal shape parameters}{}
 #'      \item{\code{post_rate_d_cs_cov}: initial value for posterior update of
 #'            the diagonal rate parameters}{}
-#'      \item{\code{post_mean_offd_cs_cov}: initial value for posterior update of
-#'            the off-diagonal mean parameters}{}
 #'      \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 #'            covariance matrix of the DP mean parameters}{}
 #'    }
@@ -171,8 +171,8 @@
 #' matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 #' ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 #' choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-#' and Laplace distributed ('sparse') or element-wise Gamma and Normal
-#' distributed ('off-diagonal normal')
+#' and Laplace distributed ('sparse') or Cholesky factor with element-wise
+#' Gamma and Normal priors ('off-diagonal normal')
 #' @param update allocation update: `"sequential"` updates the samples one at
 #' a time from leave-one-out statistics, `"parallel"` updates all samples from
 #' the same statistics. Default is `NULL`, i.e. `"sequential"` for the sparse
@@ -257,6 +257,11 @@ cvi_npmm <- function(X, variational_params,
   if (update == "sequential" && !sparse_case) {
     stop("sequential updates are only implemented for the sparse ",
          "cluster-specific covariance")
+  }
+  if (variance_prior_type[1] == "off-diagonal normal" &&
+      !is.null(varargs$post_mean_offd_cs_cov)) {
+    message("'post_mean_offd_cs_cov' is not used: the off-diagonal elements ",
+            "are initialized at their prior")
   }
   need_random_priors <- sparse_case && (is.null(varargs$prior_shape_d_cs_cov) || is.null(varargs$prior_rate_d_cs_cov))
   effective_n_inits <- if (need_random_logP || need_random_priors) n_inits else 1L

@@ -505,66 +505,42 @@ CVI_update_function <- function(fixed_variance = FALSE,
 
         } else if (variance_prior_type == "off-diagonal normal"){
 
-          a0 <- params$prior_shape_d_cs_cov
-          b0 <- params$prior_rate_d_cs_cov
+          a0 <- chol_ng_expand(params$prior_shape_d_cs_cov, T0, D)
+          b0 <- chol_ng_expand(params$prior_rate_d_cs_cov, T0, D)
           c0 <- params$prior_var_offd_cs_cov
-          a1 <- params$post_shape_d_cs_cov
-          B1 <- params$post_rate_d_cs_cov
-          C1 <- params$post_mean_offd_cs_cov
           k0 <- params$scaling_cov_eta
-          
+          a1 <- matrix(0, T0, D)
+          B1 <- matrix(0, T0, D)
+          M1 <- array(0, c(D, D, T0))
           RP <- Rfast::colsums(P)
-          
-          a1 <- matrix(a0 + RP, nrow = 1, ncol = T0)
+          loglik <- matrix(0, nrow = N, ncol = T0)
           for (i in 1:T0){
-            C01 <- -0.5*c0*(t_mat_mult(X, diag(P[,i]), X) +
-                   k0*tcrossprod(c(Mu0)) - (k0 + RP[i])*tcrossprod(L1[i,]))
-            C1[,,i] <- Rfast::Diag.fill(C01, rep(0, D))
-            L1[i,] <- (Mu0*k0 +
-                         Rfast::eachcol.apply(X, P[,i], oper = "*"))/(k0 + RP[i])
-            B1[i,] <- b0 + Rfast::eachcol.apply(X^2, P[,i], oper = "*") +
-                            k0*Mu0^2 - (k0 + RP[i])*L1[i,]^2
+            L1[i,] <- (Mu0*k0 + Rfast::eachcol.apply(X, P[,i], oper = "*"))/
+              (k0 + RP[i])
+            Xc <- sweep(X, 2, L1[i,])
+            S <- crossprod(Xc*sqrt(P[,i])) + k0*tcrossprod(L1[i,] - c(Mu0))
+            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0)
+            a1[i,] <- kernel$a1
+            B1[i,] <- kernel$b1
+            M1[,,i] <- kernel$M
+            mo <- kernel$moments
+            loglik[,i] <- -0.5*D*log(2*pi) + 0.5*mo$E_logdet -
+              0.5*Rfast::rowsums((Xc %*% mo$E_Lambda)*Xc) -
+              0.5*D/(k0 + RP[i])
           }
-          
-          #expectation of inverse of data covariance matrix
-          inv_C0 <- array(0, c(D, D, T0))
 
-          #updating the latent probability values
-          P230 <- matrix(0, nrow = N, ncol = T0)
-          P233 <- matrix(0, nrow = N, ncol = T0)
-          P231 <- matrix(0, nrow = 1, ncol = T0)
-          P232 <- P231
-          for (i in 1:T0){
-            inv_C0[,,i] <- temp <- Rfast::Diag.fill(C1[,,i], a1[1,i]/B1[i,])
-            P233[,i] <- -0.5*quadratic_form_diag(X, temp)
-            P230[,i] <- mat_mult_t(L1[i,,drop=FALSE], temp, X)
-            P231[1,i] <- -0.5*mat_mult_t(L1[i,,drop=FALSE], temp,
-                                         L1[i,,drop=FALSE])
-            P232[1,i] <- 0.5*sum(digamma(a1[1,i]) - log(B1[i,]))
-          }
-          P_const <- -0.5*D*(log(2*pi) + 1/(k0 + RP))
           #log probability matrix update
-          Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
-                                     byrow = TRUE) + P233
-          #log-sum-exp trick
-          Plog <- t(apply(Plog, 1, function(x){
-            mx <- max(x)
-            x - mx - log(sum(exp(x - mx)))
-          }))
+          Plog <- log_sum_exp(P2 + loglik)
           P <- exp(Plog)
           RP <- Rfast::colsums(P)
           ord <- order(RP, decreasing = TRUE)
           Plog <- Plog[,ord]
           P <- P[,ord]
-          L1 <- L1[ord,]
-          a1 <- a1[1,ord, drop = FALSE]
-          B1 <- B1[ord,]
-          C1 <- C1[,,ord]
-          
-          params$post_shape_d_cs_cov <- a1
-          params$post_rate_d_cs_cov <- B1
-          params$post_mean_offd_cs_cov <- c0*C1
-          params$post_mean_eta <- L1
+
+          params$post_shape_d_cs_cov <- a1[ord, , drop = FALSE]
+          params$post_rate_d_cs_cov <- B1[ord, , drop = FALSE]
+          params$post_scale_offd_cs_cov <- M1[, , ord, drop = FALSE]
+          params$post_mean_eta <- L1[ord, , drop = FALSE]
           params$log_prob_matrix <- Plog
           params$P <- P
           out <- params

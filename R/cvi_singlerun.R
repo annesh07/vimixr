@@ -26,8 +26,8 @@
 #' matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 #' ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 #' choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-#' and Laplace distributed ('sparse') or element-wise Gamma and Normal
-#' distributed ('off-diagonal normal')
+#' and Laplace distributed ('sparse') or Cholesky factor with element-wise
+#' Gamma and Normal priors ('off-diagonal normal')
 #' @param maxit Maximum number of iterations for variational updates
 #' @param varargs List of case specific parameters
 #' @param update allocation update, either `"parallel"` or `"sequential"`
@@ -182,11 +182,17 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           params$prior_var_offd_cs_cov <- varargs$prior_var_offd_cs_cov
           params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
           params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
-          params$post_mean_offd_cs_cov <- varargs$post_mean_offd_cs_cov
           params$scaling_cov_eta <- varargs$scaling_cov_eta
           params_check(params, fixed_variance, covariance_type,
                        cluster_specific_covariance,
                        variance_prior_type)
+          params$post_shape_d_cs_cov <- chol_ng_expand(
+            params$post_shape_d_cs_cov, T0, D)
+          params$post_rate_d_cs_cov <- chol_ng_expand(
+            params$post_rate_d_cs_cov, T0, D)
+          #off-diagonal elements initialized at their prior
+          params$post_scale_offd_cs_cov <- array(
+            diag(1/params$prior_var_offd_cs_cov, D), c(D, D, T0))
           
           
         } else {
@@ -350,15 +356,14 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           post_distribution[["Precision_cs_B1"]] = B1
           
         } else if (variance_prior_type == "off-diagonal normal"){
-          a1 <- params$post_shape_d_cs_cov
-          B1 <- params$post_rate_d_cs_cov
-          C1 <- params$post_mean_offd_cs_cov
-          
-          #expectation of inverse of data covariance matrix
+          #expectation of the cluster precision matrices
           inv_C0 <- array(0, c(D, D, T0))
           for (i in 1:T0){
-            inv_C0[,,i] <- temp <- Rfast::Diag.fill(C1[,,i], a1[1,i]/B1[i,])}
-          
+            inv_C0[,,i] <- chol_ng_moments(params$post_scale_offd_cs_cov[,,i],
+                                           params$post_shape_d_cs_cov[i,],
+                                           params$post_rate_d_cs_cov[i,])$E_Lambda
+          }
+
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
           
