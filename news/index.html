@@ -37,10 +37,22 @@
     </div>
 
     <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="vimixr-development-version">vimixr (development version)<a class="anchor" aria-label="anchor" href="#vimixr-development-version"></a></h2>
+<ul><li>Faster for large data, with the same updates and ELBO (results equal up to rounding):
+<ul><li>no N x N matrices in the global and cluster-specific Inverse-Wishart models;</li>
+<li>the cross-product of the data is computed once for the global models;</li>
+<li>the Cholesky Normal-Gamma quantities with prior means of the off-diagonal ratios cost O(D^3) instead of O(D^4);</li>
+<li>the quadratic forms, scatter matrices, inverses and log-determinants computed in an update are reused by the ELBO instead of recomputed;</li>
+<li>quadratic forms of the samples and scatter matrices are computed in C++ from triangular factors, by blocks of rows, in parallel with OpenMP (<code>options(vimixr.threads = n)</code>); samples with weight below 1e-12 in a cluster are left out of its scatter matrix, as the sparse model already did;</li>
+<li>sparse model: one cross-product per cluster for the column regressions, which are solved in parallel; the variance steps and their SQUAREM extrapolation run in C++; the sequential allocation update uses matrix products by blocks of samples and updates its column sums to machine precision instead of recomputing them for each sample.</li>
+</ul></li>
+</ul></div>
+    <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.1.3" id="vimixr-013">vimixr 0.1.3<a class="anchor" aria-label="anchor" href="#vimixr-013"></a></h2><p class="text-muted">CRAN release: 2026-09-09</p>
 <ul><li>Updated CRAN submission.</li>
 </ul></div>
-  </main></div>
+  </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
+    </nav></aside></div>
 
 
     <footer><div class="pkgdown-footer-left">
