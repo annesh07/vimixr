@@ -130,17 +130,26 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
         } else if (variance_prior_type == "decomposed"){
           params$prior_shape_diag_decomp <- varargs$prior_shape_diag_decomp
           params$prior_rate_diag_decomp <- varargs$prior_rate_diag_decomp
-          params$prior_mean_offdiag_decomp <- varargs$prior_mean_offdiag_decomp
           params$prior_var_offdiag_decomp <- varargs$prior_var_offdiag_decomp
           params$post_shape_diag_decomp <- varargs$post_shape_diag_decomp
           params$post_rate_diag_decomp <- varargs$post_rate_diag_decomp
-          params$post_mean_offdiag_decomp <- varargs$post_mean_offdiag_decomp
-          params$post_var_offdiag_decomp <- varargs$post_var_offdiag_decomp
           params$post_cov_eta <- varargs$post_cov_eta
           params$prior_cov_eta <- varargs$prior_cov_eta
           params_check(params, fixed_variance, covariance_type,
                        cluster_specific_covariance,
                        variance_prior_type)
+          if (!is.null(varargs$prior_mean_offdiag_decomp) &&
+              any(varargs$prior_mean_offdiag_decomp != 0)) {
+            stop("the off-diagonal elements of the Cholesky factor have a ",
+                 "prior mean of 0: 'prior_mean_offdiag_decomp' must be 0")
+          }
+          params$post_shape_diag_decomp <- matrix(
+            rep_len(c(params$post_shape_diag_decomp), D), nrow = 1)
+          params$post_rate_diag_decomp <- matrix(
+            rep_len(c(params$post_rate_diag_decomp), D), nrow = 1)
+          #off-diagonal elements initialized at their prior
+          params$post_scale_offdiag_decomp <- diag(
+            1/params$prior_var_offdiag_decomp, D)
           
           inverts[["inv_C00"]] <- Rfast::spdinv(varargs$prior_cov_eta)
           
@@ -299,27 +308,17 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           post_distribution[["Precision"]] = nu*V
           
         } else if (variance_prior_type == "decomposed"){
-          a1 <- params$post_shape_diag_decomp
-          b1 <- params$post_rate_diag_decomp
-          mu1 <- params$post_mean_offdiag_decomp
-          c1 <- params$post_var_offdiag_decomp
           L2 <- params$post_cov_eta
-          
-          mean_lower <- matrix(0, nrow = D, ncol = D) #mean matrix of the decomposed
-          mean_lower[lower.tri(mean_lower, diag = FALSE)] <- mu1
-          sigma_lower <- matrix(0, nrow = D, ncol = D) #var matrix of the decomposed
-          sigma_lower[lower.tri(sigma_lower, diag = FALSE)] <- c1
-          mean_L <- mean_lower + diag(sqrt(1/b1)*sqrt(pi)/beta(a1,0.5))
-          diag(sigma_lower) <- (1/b1)*(a1 - (sqrt(pi)/beta(a1,0.5))^2)
           #expected inverse of C0; covariance matrix of data
-          inv_C0 <- mat_mult(mean_L, t(mean_L)) +
-            diag(Rfast::rowsums(sigma_lower))
-          
+          inv_C0 <- chol_ng_moments(params$post_scale_offdiag_decomp,
+                                    c(params$post_shape_diag_decomp),
+                                    c(params$post_rate_diag_decomp))$E_Lambda
+
           L21 <- matrix(0, nrow = T0, ncol = D)
           for (i in 1:T0){
             L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
           }
-          
+
           post_distribution[["Mean"]] = L21
           post_distribution[["Precision"]] = inv_C0
           

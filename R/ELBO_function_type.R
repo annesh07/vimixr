@@ -201,33 +201,24 @@ elbo_varied_IW_full <- function(X, inverts, params){
 }
 
 elbo_varied_decomposed_full <- function(X, inverts, params){
-  N <- params$N
   D <- params$D
   T0 <- params$T0
   Mu0 <- params$prior_mean_eta
   P <- params$P
-  RP <- Rfast::colsums(P)
   L1 <- params$post_mean_eta
-  a0 <- params$prior_shape_diag_decomp
-  b0 <- params$prior_rate_diag_decomp
-  mu0 <- params$prior_mean_offdiag_decomp
-  c0 <- params$prior_var_offdiag_decomp
-  a1 <- params$post_shape_diag_decomp
-  b1 <- params$post_rate_diag_decomp
-  mu1 <- params$post_mean_offdiag_decomp
-  c1 <- params$post_var_offdiag_decomp
+  a1 <- c(params$post_shape_diag_decomp)
+  b1 <- c(params$post_rate_diag_decomp)
+  M <- params$post_scale_offdiag_decomp
   L2 <- params$post_cov_eta
   C00 <- params$prior_cov_eta
   inv_C00 <- inverts[["inv_C00"]]    #inverse of C00
 
-  mean_lower <- matrix(0, nrow = D, ncol = D) #mean matrix of the decomposed
-  mean_lower[lower.tri(mean_lower, diag = FALSE)] <- mu1
-  sigma_lower <- matrix(0, nrow = D, ncol = D) #var matrix of the decomposed
-  sigma_lower[lower.tri(sigma_lower, diag = FALSE)] <- c1
-  mean_L <- mean_lower + diag(sqrt(1/b1)*sqrt(pi)/beta(a1,0.5))
-  diag(sigma_lower) <- (1/b1)*(a1 - (sqrt(pi)/beta(a1,0.5))^2)
+  mo <- chol_ng_moments(M, a1, b1)
+  te <- chol_ng_terms(params$prior_shape_diag_decomp,
+                      params$prior_rate_diag_decomp,
+                      params$prior_var_offdiag_decomp, a1, b1, M, mo)
   #expected inverse of C0; covariance matrix of data
-  inv_C0 <- mat_mult(mean_L, t(mean_L)) + diag(Rfast::rowsums(sigma_lower))
+  inv_C0 <- mo$E_Lambda
 
   #the eta's
   L21 <- matrix(0, nrow = T0, ncol = D)
@@ -248,29 +239,16 @@ elbo_varied_decomposed_full <- function(X, inverts, params){
                               oper = "*")
   e33 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0) * x)})
   e34 <- Rfast::eachrow(P, e33, oper = "*")
-  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*sum(digamma(a1) - log(b1)))) + sum(e30) +
+  e3 <- sum(P*(-0.5*D*log(2*pi) + 0.5*mo$E_logdet)) + sum(e30) +
     sum(e31) + sum(e32) + sum(e34)
 
-  #the C0
-  e40 <- sum(log(2) + a0*log(b0) - lgamma(a0) -
-               (2*a0 - 1)*(log(sqrt(b1)*sqrt(pi)/beta(a1,0.5)) -
-                             0.5*(b1*(a1-(sqrt(pi)/beta(a1,0.5))^2))/(a1*b1)) -
-               a1*b1*b0)
-  e41 <- sum(-0.5*log(2*pi*c0) - 0.5*(mu1^2 + c1 - 2*mu0*mu1 + mu0^2)/c0)
-  e4 <- e40 + e41
-
-  #the variationa distributions
+  #the variational distributions
   e52 <- sum(apply(L2, 3,
                    function(x){-0.5*determinant(x, logarithm = TRUE)$modulus})) -
     0.5*D*T0*(log(2*pi)+1)
-  e530 <- sum(log(2) - a1*log(b1) - lgamma(a1) -
-                (2*a1 - 1)*(log(sqrt(b1)*sqrt(pi)/beta(a1,0.5)) -
-                              0.5*(b1*(a1-(sqrt(pi)/beta(a1,0.5))^2))/(a1*b1)) -
-                a1)
-  e531 <- sum(-0.5*(log(2*pi*c1) + 1))
-  e5 <- e52 + e530 + e531
 
-  return(c("e_mean"=e2, "e_data"=e3, "e_cov"=e4, "me_var"=-e5))
+  return(c("e_mean"=e2, "e_data"=e3, "e_cov"=te[["e_prior"]],
+           "me_var"=te[["entropy"]] - e52))
 }
 
 elbo_cs_IW <- function(X, inverts, params){

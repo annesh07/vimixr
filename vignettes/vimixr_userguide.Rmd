@@ -111,12 +111,9 @@ summary(res)
            variance_prior_type = "decomposed",
            prior_shape_diag_decomp = 0.001,
            prior_rate_diag_decomp = 0.001,
-           prior_mean_offdiag_decomp = 0,
            prior_var_offdiag_decomp = 1,
            post_shape_diag_decomp = matrix(0.001, 1, ncol(X)),
            post_rate_diag_decomp = matrix(0.001, 1, ncol(X)),
-           post_mean_offdiag_decomp = matrix(0, 1, 0.5*ncol(X)*(ncol(X)-1)),
-           post_var_offdiag_decomp = matrix(0.001, 1, 0.5*ncol(X)*(ncol(X)-1)),
            post_cov_eta = array(rep(diag(ncol(X)), 20), c(ncol(X), ncol(X), 20)),
            prior_cov_eta = 1000*diag(ncol(X)))
   summary(res)

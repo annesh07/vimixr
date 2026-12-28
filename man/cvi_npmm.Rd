@@ -159,28 +159,24 @@ representing the covariance prior for the DP mean parameters}{}
 \item{\code{post_cov_eta}: initial value for the
 posterior update of covariance for the DP mean parameters}{}
 }
-\item \emph{Cholesky-decomposition} We need the following additional
-arguments: \describe{
+\item \emph{Cholesky-decomposition} Precision matrix \eqn{L L^T}, with
+\eqn{L} lower triangular, independent Gamma priors on the squared
+diagonal elements and Normal priors with mean 0 on the off-diagonal
+elements of \eqn{L}. We need the following additional arguments:
+\describe{
 \item{\code{prior_shape_diag_decomp}: a non-negative scalar as the shape
-parameter of Gamma prior for diagonal elements of the
-Cholesly-decomposed matrix}{}
+parameter of Gamma prior for the squared diagonal elements of
+the Cholesky factor}{}
 \item{\code{prior_rate_diag_decomp}: a non-negative scalar as the rate
-parameter of Gamma prior for diagonal elements of the
-Cholesly-decomposed matrix}{}
-\item{\code{prior_mean_offdiag_decomp}: a scalar as the mean
-parameter of Normal prior for off-diagonal elements of the
-Cholesly-decomposed matrix}{}
-\item{\code{prior_var_offdiag_decomp}: a non-negative scalar as the variance
-parameter of Normal prior for off-diagonal elements of the
-Cholesly-decomposed matrix}{}
+parameter of Gamma prior for the squared diagonal elements of
+the Cholesky factor}{}
+\item{\code{prior_var_offdiag_decomp}: a non-negative scalar as the
+variance parameter of Normal prior for off-diagonal elements of
+the Cholesky factor}{}
 \item{\code{post_shape_diag_decomp}: initial value for posterior update
 of the shape parameter for diagonal elements}{}
 \item{\code{post_rate_diag_decomp}: initial value for posterior update
 of the rate parameter for diagonal elements}{}
-\item{\code{post_mean_offdiag_decomp}: initial value for posterior update
-of the mean parameter for off-diagonal elements}{}
-\item{\code{post_var_offdiag_decomp}: initial value for posterior update
-of the variance parameter for off-diagonal elements}{}
 \item{\code{prior_cov_eta}: a positive definite matrix,
 representing the covariance prior for the DP mean parameters}{}
 \item{\code{post_cov_eta}: initial value for the

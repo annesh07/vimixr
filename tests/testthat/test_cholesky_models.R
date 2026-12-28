@@ -181,3 +181,102 @@ test_that("the Cholesky model returns positive-definite precisions", {
   elbo <- vapply(res$optimisation$ELBO[-1], FUN = sum, FUN.VALUE = numeric(1))
   expect_true(all(is.finite(elbo)))
 })
+
+test_that("with Bartlett shapes the Cholesky-decomposed model is the global IW model", {
+  sim <- sim_chol(7)
+  X <- sim$X
+  D <- ncol(X)
+  T0 <- 4
+  nu0 <- D + 2
+  omega <- 0.8
+  C00 <- diag(D)*2
+  inverts <- list("inv_V0" = solve(diag(D)*omega), "inv_C00" = solve(C00))
+  common <- c(sim$params, list("prior_cov_eta" = C00,
+                               "post_cov_eta" = array(diag(D), c(D, D, T0))))
+  iw <- c(common, list("prior_df_cov" = nu0, "prior_scale_cov" = diag(D)*omega,
+                       "post_df_cov" = nu0, "post_scale_cov" = diag(D)*omega))
+  chol_params <- c(common, list(
+    "prior_shape_diag_decomp" = (nu0 - seq_len(D) + 1)/2,
+    "prior_rate_diag_decomp" = 1/(2*omega), "prior_var_offdiag_decomp" = omega,
+    "post_shape_diag_decomp" = matrix((nu0 - seq_len(D) + 1)/2, 1),
+    "post_rate_diag_decomp" = matrix(1/(2*omega), 1, D),
+    "post_scale_offdiag_decomp" = diag(1/omega, D)))
+  for (it in 1:4) {
+    iw <- CVI_update_function(FALSE, "full", FALSE, "IW", X, inverts, iw)
+    chol_params <- CVI_update_function(FALSE, "full", FALSE, "decomposed", X,
+                                       inverts, chol_params)
+    expect_equal(chol_params$P, iw$P, tolerance = 1e-8)
+    elbo_iw <- ELBO_function(FALSE, "full", FALSE, "IW", X, inverts, iw)
+    elbo_chol <- ELBO_function(FALSE, "full", FALSE, "decomposed", X, inverts,
+                               chol_params)
+    expect_equal(elbo_chol[c("e_alpha", "e_alloc", "e_mean", "e_data")],
+                 elbo_iw[c("e_alpha", "e_alloc", "e_mean", "e_data")],
+                 tolerance = 1e-8)
+    expect_equal(sum(elbo_chol), sum(elbo_iw), tolerance = 1e-8)
+  }
+})
+
+test_that("the update of the Cholesky-decomposed precision maximizes the ELBO", {
+  sim <- sim_chol(8)
+  X <- sim$X
+  D <- ncol(X)
+  T0 <- 4
+  C00 <- diag(D)*5
+  inverts <- list("inv_C00" = solve(C00))
+  params <- c(sim$params, list("prior_cov_eta" = C00,
+                               "post_cov_eta" = array(diag(D), c(D, D, T0)),
+                               "prior_shape_diag_decomp" = 1.5,
+                               "prior_rate_diag_decomp" = 0.5,
+                               "prior_var_offdiag_decomp" = 0.7,
+                               "post_shape_diag_decomp" = matrix(1, 1, D),
+                               "post_rate_diag_decomp" = matrix(1, 1, D),
+                               "post_scale_offdiag_decomp" = diag(1/0.7, D)))
+  elbo_dec <- function(p) {
+    return(sum(ELBO_function(FALSE, "full", FALSE, "decomposed", X, inverts,
+                             p)))
+  }
+  set.seed(9)
+  for (it in 1:3) {
+    params <- CVI_update_function(FALSE, "full", FALSE, "decomposed", X,
+                                  inverts, params)
+    elbo <- elbo_dec(params)
+    for (j in 1:3) {
+      pert <- params
+      pert$post_shape_diag_decomp <- params$post_shape_diag_decomp*
+        exp(stats::rnorm(D, sd = 1e-3))
+      pert$post_rate_diag_decomp <- params$post_rate_diag_decomp*
+        exp(stats::rnorm(D, sd = 1e-3))
+      E <- matrix(stats::rnorm(D*D, sd = 1e-3), D)
+      pert$post_scale_offdiag_decomp <- params$post_scale_offdiag_decomp + E +
+        t(E)
+      expect_lt(elbo_dec(pert), elbo)
+    }
+  }
+})
+
+test_that("the Cholesky-decomposed model converges on the vignette example", {
+  set.seed(10)
+  X <- rbind(matrix(stats::rnorm(100, m = 0, sd = 0.25), ncol = 2),
+             matrix(stats::rnorm(100, m = 3, sd = 1.5), ncol = 2))
+  D <- ncol(X)
+  res <- suppressMessages(cvi_npmm(
+    X, variational_params = 20, prior_shape_alpha = 0.001,
+    prior_rate_alpha = 0.001, post_shape_alpha = 0.001,
+    post_rate_alpha = 0.001, prior_mean_eta = matrix(0, 1, D),
+    post_mean_eta = matrix(0.001, 20, D),
+    log_prob_matrix = generate_log_prob(nrow(X), 20, 1), maxit = 200,
+    covariance_type = "full", fixed_variance = FALSE,
+    cluster_specific_covariance = FALSE, variance_prior_type = "decomposed",
+    prior_shape_diag_decomp = 0.001, prior_rate_diag_decomp = 0.001,
+    prior_var_offdiag_decomp = 1,
+    post_shape_diag_decomp = matrix(0.001, 1, D),
+    post_rate_diag_decomp = matrix(0.001, 1, D),
+    post_cov_eta = array(rep(diag(D), 20), c(D, D, 20)),
+    prior_cov_eta = 1000*diag(D)))
+  elbo <- vapply(res$optimisation$ELBO[-1], FUN = sum, FUN.VALUE = numeric(1))
+  expect_true(all(is.finite(elbo)))
+  expect_lt(res$optimisation$Iterations, 200)
+  expect_lt(max(abs(res$posterior$Mean)), 10)
+  expect_gt(min(eigen(res$posterior$Precision, symmetric = TRUE,
+                      only.values = TRUE)$values), 0)
+})

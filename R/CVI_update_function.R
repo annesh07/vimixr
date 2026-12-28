@@ -244,12 +244,11 @@ CVI_update_function <- function(fixed_variance = FALSE,
           #updated parameters of C0
           nu <- nu0 + sum(P)
           V10 <- t_mat_mult(X, diag(CP), X)
-          V20 <- 2*t_mat_mult(X, P, L21)
+          V20 <- t_mat_mult(X, P, L21)
           V30 <- t_mat_mult(L21, diag(RP), L21)
-          #missing solve(L2[,,i])
-          inv_L2 <- apply(L2, 3, function(x){Rfast::spdinv(x)})
-          V40 <- sweep_3D(inv_L2, RP, c(D, D, T0))
-          V1 <- inv_V0 + V10 - V20 + V30 + rowSums(V40, dims = 2)
+          #expected scatter around the means: covariances of the means
+          V40 <- sweep_3D(L2, RP, c(D, D, T0))
+          V1 <- inv_V0 + V10 - V20 - t(V20) + V30 + rowSums(V40, dims = 2)
           V <- Rfast::spdinv(V1)
 
           params$post_df_cov <- nu
@@ -264,26 +263,17 @@ CVI_update_function <- function(fixed_variance = FALSE,
 
           a0 <- params$prior_shape_diag_decomp
           b0 <- params$prior_rate_diag_decomp
-          mu0 <- params$prior_mean_offdiag_decomp
           c0 <- params$prior_var_offdiag_decomp
-          a1 <- params$post_shape_diag_decomp
-          b1 <- params$post_rate_diag_decomp
-          mu1 <- params$post_mean_offdiag_decomp
-          c1 <- params$post_var_offdiag_decomp
           L2 <- params$post_cov_eta
 
           inv_C00 <- inverts[["inv_C00"]] #inverse of covariance of DP mean parameters
           Mu00 <- mat_mult(Mu0, inv_C00)
 
-          mean_lower <- matrix(0, nrow = D, ncol = D) #mean matrix of the decomposed
-          mean_lower[lower.tri(mean_lower, diag = FALSE)] <- mu1
-          sigma_lower <- matrix(0, nrow = D, ncol = D) #var matrix of the decomposed
-          sigma_lower[lower.tri(sigma_lower, diag = FALSE)] <- c1
-          mean_L <- mean_lower + diag(sqrt(1/b1)*sqrt(pi)/beta(a1,0.5))
-          diag(sigma_lower) <- (1/b1)*(a1 - (sqrt(pi)/beta(a1,0.5))^2)
-          #expected inverse of C0; covariance matrix of data
-          inv_C0 <- mat_mult(mean_L, t(mean_L)) +
-            diag(Rfast::rowsums(sigma_lower))
+          #expected precision matrix of the data
+          mo <- chol_ng_moments(params$post_scale_offdiag_decomp,
+                                c(params$post_shape_diag_decomp),
+                                c(params$post_rate_diag_decomp))
+          inv_C0 <- mo$E_Lambda
 
           L21 <- matrix(0, nrow = T0, ncol = D)
           for (i in 1:T0){
@@ -293,7 +283,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
           P231 <- - 0.5*quadratic_form_diag(L21, inv_C0)
           P232 <- apply(L2, 3, function(x){-0.5*sum(t(inv_C0)*x)})
           P233 <- - 0.5*quadratic_form_diag(X, inv_C0)
-          P_const <- -0.5*(D*log(2*pi) - sum(digamma(a1) - log(b1)))
+          P_const <- -0.5*(D*log(2*pi) - mo$E_logdet)
           #log probability matrix update
           Plog <- P2 + P230 + matrix((P_const + P231 + P232), nrow = N, ncol = T0,
                                      byrow = TRUE) + P233
@@ -317,62 +307,18 @@ CVI_update_function <- function(fixed_variance = FALSE,
             L21[i,] = mat_mult(L1[i,, drop = FALSE], L2[,,i])
           }
 
-
-          #updates of C0
-          a1 <- rep(a0, D) + 0.5*sum(P)
-
-          b21 <- matrix(0, nrow = T0, ncol = D)
+          #update of the precision matrix of the data
+          S <- matrix(0, D, D)
           for (i in 1:T0){
-            b20 <- sweep(X, 2, L21[i,], "-")
-            b21[i,] <- Rfast::colsums(P[,i]*(b20^2)) + RP[i]*diag(L2[,,i])
+            Xc <- sweep(X, 2, L21[i,])
+            S <- S + crossprod(Xc*sqrt(P[,i])) + RP[i]*L2[,,i]
           }
-          b21 <- Rfast::colsums(b21)
-
-          b1 <- (b0 + 0.5*b21)
-
-          c10 <- 1/(1/c0 + b21)
-          c10 <- c10[-1]
-          c1 <- rep(c10, times = seq_along(c10))
-          sigma_lower <- matrix(0, nrow = D, ncol = D)
-          sigma_lower[lower.tri(sigma_lower, diag = FALSE)] <- c1
-
-          diag_L <- sqrt(1/b1)*sqrt(pi)/beta(a1,0.5)
-          lowerL <- diag(diag_L)
-          for (k in 2:D){
-            mu10 <- Rfast::eachcol.apply(X[, 1:(k-1), drop=FALSE],
-                                         Rfast::rowsums(P)*X[,k, drop=FALSE],
-                                          oper = "*")
-
-            mu20 <- rep(0, (k-1))
-            for (n in 1:N){
-              for (i in 1:T0){
-                mu20 <- mu20 +
-                  P[n,i]*(L21[i, 1:(k-1), drop=FALSE]*X[n,k] +
-                              X[n, 1:(k-1), drop=FALSE]*L21[i,k])
-              }
-            }
-            mu30 <- rep(0, (k-1))
-            for (i in 1:T0){
-              mu30 <- mu30 +
-                RP[i]*(L2[,,i][k, 1:(k-1)] + L21[i, 1:(k-1), drop=FALSE]*L21[i, k])
-            }
-
-            lower_L0 <- lowerL[1:(k-1), 1:(k-1), drop = FALSE]
-            muf0 <- Rfast::eachcol.apply(lower_L0, (mu10 - mu20 + mu30), oper = "*")
-            muf <- (mu0/c0 - muf0)/sigma_lower[k, 1:(k-1)]
-            lowerL[k,] <- c(muf, diag_L[k], rep(0, (D - (length(muf)+1))))
-          }
-          mu1 <- lowerL[lower.tri(lowerL, diag = FALSE)]
-          a1 <- matrix(a1, nrow = 1)
-          b1 <- matrix(b1, nrow = 1)
-          mu1 <- matrix(mu1, nrow = 1)
-          c1 <- matrix(c1, nrow = 1)
+          kernel <- chol_ng_update(S, sum(P), a0, b0, c0)
 
           params$post_cov_eta <- L2
-          params$post_shape_diag_decomp <- a1
-          params$post_rate_diag_decomp <- b1
-          params$post_mean_offdiag_decomp <- mu1
-          params$post_var_offdiag_decomp <- c1
+          params$post_shape_diag_decomp <- matrix(kernel$a1, nrow = 1)
+          params$post_rate_diag_decomp <- matrix(kernel$b1, nrow = 1)
+          params$post_scale_offdiag_decomp <- kernel$M
           params$post_mean_eta <- L1
           params$log_prob_matrix <- Plog
           params$P <- P
