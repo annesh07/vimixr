@@ -63,6 +63,7 @@
 <span>  cluster_specific_covariance <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  variance_prior_type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"IW"</span>, <span class="st">"decomposed"</span>, <span class="st">"sparse"</span>, <span class="st">"off-diagonal normal"</span><span class="op">)</span>,</span>
 <span>  update <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  fixed_alpha <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  <span class="va">...</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -156,8 +157,8 @@ allocation or it is same over all cluster choices. Default is TRUE</p></dd>
 matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-and Laplace distributed ('sparse') or element-wise Gamma and Normal
-distributed ('off-diagonal normal')</p></dd>
+and Laplace distributed ('sparse') or Cholesky factor with element-wise
+Gamma and Normal priors ('off-diagonal normal')</p></dd>
 
 
 <dt id="arg-update">update<a class="anchor" aria-label="anchor" href="#arg-update"></a></dt>
@@ -166,6 +167,13 @@ a time from leave-one-out statistics, <code>"parallel"</code> updates all sample
 the same statistics. Default is <code>NULL</code>, i.e. <code>"sequential"</code> for the sparse
 cluster-specific covariance and <code>"parallel"</code> otherwise (the only one
 implemented for the other models)</p></dd>
+
+
+<dt id="arg-fixed-alpha">fixed_alpha<a class="anchor" aria-label="anchor" href="#arg-fixed-alpha"></a></dt>
+<dd><p>if <code>TRUE</code>, the DP concentration parameter alpha is fixed
+at <code>prior_shape_alpha/prior_rate_alpha</code>; <code>post_shape_alpha</code> and
+<code>post_rate_alpha</code> are then not used. Default is <code>FALSE</code>: alpha has a
+Gamma prior and is updated</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -271,25 +279,22 @@ posterior update of covariance for the DP mean parameters</dt>
 
 
 </dl></li>
-<li><p><em>Cholesky-decomposition</em> We need the following additional
-arguments:</p><dl><dt><code>prior_shape_diag_decomp</code>: a non-negative scalar as the shape
-parameter of Gamma prior for diagonal elements of the
-Cholesly-decomposed matrix</dt>
+<li><p><em>Cholesky-decomposition</em> Precision matrix \(L L^T\), with
+\(L\) lower triangular, independent Gamma priors on the squared
+diagonal elements and Normal priors with mean 0 on the off-diagonal
+elements of \(L\). We need the following additional arguments:</p><dl><dt><code>prior_shape_diag_decomp</code>: a non-negative scalar as the shape
+parameter of Gamma prior for the squared diagonal elements of
+the Cholesky factor</dt>
 <dd></dd>
 
 <dt><code>prior_rate_diag_decomp</code>: a non-negative scalar as the rate
-parameter of Gamma prior for diagonal elements of the
-Cholesly-decomposed matrix</dt>
+parameter of Gamma prior for the squared diagonal elements of
+the Cholesky factor</dt>
 <dd></dd>
 
-<dt><code>prior_mean_offdiag_decomp</code>: a scalar as the mean
-parameter of Normal prior for off-diagonal elements of the
-Cholesly-decomposed matrix</dt>
-<dd></dd>
-
-<dt><code>prior_var_offdiag_decomp</code>: a non-negative scalar as the variance
-parameter of Normal prior for off-diagonal elements of the
-Cholesly-decomposed matrix</dt>
+<dt><code>prior_var_offdiag_decomp</code>: a non-negative scalar as the
+variance parameter of Normal prior for off-diagonal elements of
+the Cholesky factor</dt>
 <dd></dd>
 
 <dt><code>post_shape_diag_decomp</code>: initial value for posterior update
@@ -298,14 +303,6 @@ of the shape parameter for diagonal elements</dt>
 
 <dt><code>post_rate_diag_decomp</code>: initial value for posterior update
 of the rate parameter for diagonal elements</dt>
-<dd></dd>
-
-<dt><code>post_mean_offdiag_decomp</code>: initial value for posterior update
-of the mean parameter for off-diagonal elements</dt>
-<dd></dd>
-
-<dt><code>post_var_offdiag_decomp</code>: initial value for posterior update
-of the variance parameter for off-diagonal elements</dt>
 <dd></dd>
 
 <dt><code>prior_cov_eta</code>: a positive definite matrix,
@@ -376,20 +373,22 @@ covariance matrix of the DP mean parameters</dt>
 
 
 </dl></li>
-<li><p><em>Element-wise Gamma and Normal prior</em> We need the following
-additional arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
-parameters for cluster-specific Gamma priors of the diagonal
-elements</dt>
+<li><p><em>Cholesky prior</em> (<code>"off-diagonal normal"</code>) Cluster
+precision matrices \(L_k L_k^T\), with \(L_k\) lower triangular,
+independent Gamma priors on the squared diagonal elements and Normal
+priors with mean 0 on the off-diagonal elements of \(L_k\). We need the
+following additional arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
+parameters for cluster-specific Gamma priors of the squared
+diagonal elements</dt>
 <dd></dd>
 
 <dt><code>prior_rate_d_cs_cov</code>: a non-negative matrix as rate
-parameter for cluster-specific Gamma prior of the diagonal
-elements</dt>
+parameter for cluster-specific Gamma prior of the squared
+diagonal elements</dt>
 <dd></dd>
 
 <dt><code>prior_var_offd_cs_cov</code>: a non-negative scalar as variance
-parameter for cluster-specific Normal priors of the off-diagonal
-elements</dt>
+parameter of the Normal priors of the off-diagonal elements</dt>
 <dd></dd>
 
 <dt><code>post_shape_d_cs_cov</code>: initial value for posterior update of
@@ -398,10 +397,6 @@ the diagonal shape parameters</dt>
 
 <dt><code>post_rate_d_cs_cov</code>: initial value for posterior update of
 the diagonal rate parameters</dt>
-<dd></dd>
-
-<dt><code>post_mean_offd_cs_cov</code>: initial value for posterior update of
-the off-diagonal mean parameters</dt>
 <dd></dd>
 
 <dt><code>scaling_cov_eta</code>: a non-negative scaling factor for

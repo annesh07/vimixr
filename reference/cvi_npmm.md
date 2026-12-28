@@ -26,6 +26,7 @@ cvi_npmm(
   cluster_specific_covariance = TRUE,
   variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
   update = NULL,
+  fixed_alpha = FALSE,
   ...
 )
 ```
@@ -115,8 +116,8 @@ cvi_npmm(
   either Inverse-Wishart ('IW') or Cholesky-decomposed ('decomposed').
   For unknown, full and cluster-specific covariance matrix, choice of
   matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma and
-  Laplace distributed ('sparse') or element-wise Gamma and Normal
-  distributed ('off-diagonal normal')
+  Laplace distributed ('sparse') or Cholesky factor with element-wise
+  Gamma and Normal priors ('off-diagonal normal')
 
 - update:
 
@@ -125,6 +126,13 @@ cvi_npmm(
   the same statistics. Default is `NULL`, i.e. `"sequential"` for the
   sparse cluster-specific covariance and `"parallel"` otherwise (the
   only one implemented for the other models)
+
+- fixed_alpha:
+
+  if `TRUE`, the DP concentration parameter alpha is fixed at
+  `prior_shape_alpha/prior_rate_alpha`; `post_shape_alpha` and
+  `post_rate_alpha` are then not used. Default is `FALSE`: alpha has a
+  Gamma prior and is updated
 
 - ...:
 
@@ -211,28 +219,24 @@ input arguments in `...` when calling `cvi_npmm()`:
     - `post_cov_eta`: initial value for the posterior update of
       covariance for the DP mean parameters:
 
-  - *Cholesky-decomposition* We need the following additional arguments:
+  - *Cholesky-decomposition* Precision matrix \\L L^T\\, with \\L\\
+    lower triangular, independent Gamma priors on the squared diagonal
+    elements and Normal priors with mean 0 on the off-diagonal elements
+    of \\L\\. We need the following additional arguments:
 
     - `prior_shape_diag_decomp`: a non-negative scalar as the shape
-      parameter of Gamma prior for diagonal elements of the
-      Cholesly-decomposed matrix:
+      parameter of Gamma prior for the squared diagonal elements of the
+      Cholesky factor:
     - `prior_rate_diag_decomp`: a non-negative scalar as the rate
-      parameter of Gamma prior for diagonal elements of the
-      Cholesly-decomposed matrix:
-    - `prior_mean_offdiag_decomp`: a scalar as the mean parameter of
-      Normal prior for off-diagonal elements of the Cholesly-decomposed
-      matrix:
+      parameter of Gamma prior for the squared diagonal elements of the
+      Cholesky factor:
     - `prior_var_offdiag_decomp`: a non-negative scalar as the variance
       parameter of Normal prior for off-diagonal elements of the
-      Cholesly-decomposed matrix:
+      Cholesky factor:
     - `post_shape_diag_decomp`: initial value for posterior update of
       the shape parameter for diagonal elements:
     - `post_rate_diag_decomp`: initial value for posterior update of the
       rate parameter for diagonal elements:
-    - `post_mean_offdiag_decomp`: initial value for posterior update of
-      the mean parameter for off-diagonal elements:
-    - `post_var_offdiag_decomp`: initial value for posterior update of
-      the variance parameter for off-diagonal elements:
     - `prior_cov_eta`: a positive definite matrix, representing the
       covariance prior for the DP mean parameters:
     - `post_cov_eta`: initial value for the posterior update of
@@ -274,22 +278,23 @@ input arguments in `...` when calling `cvi_npmm()`:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
 
-  - *Element-wise Gamma and Normal prior* We need the following
-    additional arguments:
+  - *Cholesky prior* (`"off-diagonal normal"`) Cluster precision
+    matrices \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent
+    Gamma priors on the squared diagonal elements and Normal priors with
+    mean 0 on the off-diagonal elements of \\L_k\\. We need the
+    following additional arguments:
 
     - `prior_shape_d_cs_cov`: a non-negative vector as shape parameters
-      for cluster-specific Gamma priors of the diagonal elements:
-    - `prior_rate_d_cs_cov`: a non-negative matrix as rate parameter for
-      cluster-specific Gamma prior of the diagonal elements:
-    - `prior_var_offd_cs_cov`: a non-negative scalar as variance
-      parameter for cluster-specific Normal priors of the off-diagonal
+      for cluster-specific Gamma priors of the squared diagonal
       elements:
+    - `prior_rate_d_cs_cov`: a non-negative matrix as rate parameter for
+      cluster-specific Gamma prior of the squared diagonal elements:
+    - `prior_var_offd_cs_cov`: a non-negative scalar as variance
+      parameter of the Normal priors of the off-diagonal elements:
     - `post_shape_d_cs_cov`: initial value for posterior update of the
       diagonal shape parameters:
     - `post_rate_d_cs_cov`: initial value for posterior update of the
       diagonal rate parameters:
-    - `post_mean_offd_cs_cov`: initial value for posterior update of the
-      off-diagonal mean parameters:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
 

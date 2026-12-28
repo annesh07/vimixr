@@ -136,12 +136,9 @@ summary(res)
            variance_prior_type = "decomposed",
            prior_shape_diag_decomp = 0.001,
            prior_rate_diag_decomp = 0.001,
-           prior_mean_offdiag_decomp = 0,
            prior_var_offdiag_decomp = 1,
            post_shape_diag_decomp = matrix(0.001, 1, ncol(X)),
            post_rate_diag_decomp = matrix(0.001, 1, ncol(X)),
-           post_mean_offdiag_decomp = matrix(0, 1, 0.5*ncol(X)*(ncol(X)-1)),
-           post_var_offdiag_decomp = matrix(0.001, 1, 0.5*ncol(X)*(ncol(X)-1)),
            post_cov_eta = array(rep(diag(ncol(X)), 20), c(ncol(X), ncol(X), 20)),
            prior_cov_eta = 1000*diag(ncol(X)))
   summary(res)
@@ -215,7 +212,7 @@ summary(res)
 
 ![](vimixr_userguide_files/figure-html/cssparse-1.png)
 
-## Cluster-specific variance with off-diagonal normal priors
+## Cluster-specific variance with Cholesky priors
 
 ``` r
 
@@ -230,10 +227,9 @@ summary(res)
            variance_prior_type = "off-diagonal normal",
            prior_shape_d_cs_cov = matrix(rep(100, 20), nrow = 1, ncol = 20),
            prior_rate_d_cs_cov = 100,
-           prior_var_offd_cs_cov = 0.0001,
+           prior_var_offd_cs_cov = 1,
            post_shape_d_cs_cov = matrix(0.001, 1, 20),
            post_rate_d_cs_cov = matrix(0.001, 20, ncol(X)),
-           post_mean_offd_cs_cov = array(rep(diag(ncol(X)), 20), c(ncol(X), ncol(X), 20)),
            scaling_cov_eta = nrow(X))
   summary(res)
 #>              Length Class           Mode     

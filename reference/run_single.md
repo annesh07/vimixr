@@ -23,7 +23,8 @@ run_single(
   variance_prior_type,
   maxit,
   varargs,
-  update = "parallel"
+  update = "parallel",
+  fixed_alpha = FALSE
 )
 ```
 
@@ -97,8 +98,8 @@ run_single(
   either Inverse-Wishart ('IW') or Cholesky-decomposed ('decomposed').
   For unknown, full and cluster-specific covariance matrix, choice of
   matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma and
-  Laplace distributed ('sparse') or element-wise Gamma and Normal
-  distributed ('off-diagonal normal')
+  Laplace distributed ('sparse') or Cholesky factor with element-wise
+  Gamma and Normal priors ('off-diagonal normal')
 
 - maxit:
 
@@ -111,6 +112,11 @@ run_single(
 - update:
 
   allocation update, either `"parallel"` or `"sequential"`
+
+- fixed_alpha:
+
+  if `TRUE`, the DP concentration parameter alpha is fixed at
+  `prior_shape_alpha/prior_rate_alpha` instead of being updated
 
 ## Value
 

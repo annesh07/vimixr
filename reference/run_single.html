@@ -61,7 +61,8 @@
 <span>  <span class="va">variance_prior_type</span>,</span>
 <span>  <span class="va">maxit</span>,</span>
 <span>  <span class="va">varargs</span>,</span>
-<span>  update <span class="op">=</span> <span class="st">"parallel"</span></span>
+<span>  update <span class="op">=</span> <span class="st">"parallel"</span>,</span>
+<span>  fixed_alpha <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -138,8 +139,8 @@ allocation or it is same over all cluster choices.</p></dd>
 matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 ('decomposed'). For unknown, full and cluster-specific covariance matrix,
 choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-and Laplace distributed ('sparse') or element-wise Gamma and Normal
-distributed ('off-diagonal normal')</p></dd>
+and Laplace distributed ('sparse') or Cholesky factor with element-wise
+Gamma and Normal priors ('off-diagonal normal')</p></dd>
 
 
 <dt id="arg-maxit">maxit<a class="anchor" aria-label="anchor" href="#arg-maxit"></a></dt>
@@ -152,6 +153,11 @@ distributed ('off-diagonal normal')</p></dd>
 
 <dt id="arg-update">update<a class="anchor" aria-label="anchor" href="#arg-update"></a></dt>
 <dd><p>allocation update, either <code>"parallel"</code> or <code>"sequential"</code></p></dd>
+
+
+<dt id="arg-fixed-alpha">fixed_alpha<a class="anchor" aria-label="anchor" href="#arg-fixed-alpha"></a></dt>
+<dd><p>if <code>TRUE</code>, the DP concentration parameter alpha is fixed
+at <code>prior_shape_alpha/prior_rate_alpha</code> instead of being updated</p></dd>
 
 </dl></div>
     <div class="section level2">
