@@ -280,3 +280,140 @@ test_that("the Cholesky-decomposed model converges on the vignette example", {
   expect_gt(min(eigen(res$posterior$Precision, symmetric = TRUE,
                       only.values = TRUE)$values), 0)
 })
+
+# log marginal likelihood with prior means mu0 of the ratios L[j, d]/L[d, d]
+chol_ng_log_ml_mu <- function(S, R, a0, b0, c0, mu0) {
+  D <- nrow(S)
+  return(sum(vapply(seq_len(D), FUN = function(d) {
+    p <- D - d
+    r <- S[d, d]
+    ldA <- 0
+    if (p > 0) {
+      idx <- (d + 1):D
+      A <- S[idx, idx, drop = FALSE] + diag(1/c0, p)
+      m <- S[idx, d] - mu0[idx, d]/c0
+      r <- r + sum(mu0[idx, d]^2)/c0 - sum(m*solve(A, m))
+      ldA <- determinant(A)$modulus[1]
+    }
+    a1 <- a0[d] + 0.5*R
+    b1 <- b0[d] + 0.5*r
+    return(lgamma(a1) - lgamma(a0[d]) + a0[d]*log(b0[d]) - a1*log(b1) -
+             0.5*p*log(c0) - 0.5*ldA - 0.5*R*log(2*pi))
+  }, FUN.VALUE = numeric(1))))
+}
+
+test_that("with prior means of 0 the general Cholesky path is the fast one", {
+  set.seed(11)
+  D <- 4
+  S <- crossprod(matrix(stats::rnorm(20*D), 20))
+  a0 <- c(1.5, 2, 2.5, 3)
+  b0 <- c(1, 2, 0.5, 1)
+  fast <- vimixr:::chol_ng_update(S, 20, a0, b0, 0.4)
+  zero <- matrix(0, D, D)
+  M <- fast$M
+  cols <- vimixr:::chol_ng_columns(M, zero, 0.4)
+  expect_equal(rep_len(b0, D) + 0.5*(cols$schur - 1/0.4), fast$b1,
+               tolerance = 1e-12)
+  gen <- vimixr:::chol_ng_moments(M, fast$a1, fast$b1, mu0 = zero, c0 = 0.4)
+  for (f in c("E_Lambda", "E_logdet", "schur", "p", "logdet_A", "tr_Ainv",
+              "beta2", "dev2")) {
+    expect_equal(gen[[f]], fast$moments[[f]], tolerance = 1e-10)
+  }
+  expect_null(vimixr:::chol_ng_mean(0, D))
+  expect_null(vimixr:::chol_ng_mean(NULL, D))
+  B <- vimixr:::chol_ng_mean(0.3, D)
+  expect_equal(B[lower.tri(B)], rep(0.3, 6))
+  expect_equal(B[upper.tri(B, diag = TRUE)], rep(0, 10))
+})
+
+test_that("with prior means the Cholesky moments match Monte Carlo", {
+  set.seed(12)
+  D <- 4
+  S <- crossprod(matrix(stats::rnorm(15*D), 15))
+  a0 <- c(1.5, 2, 2.5, 3)
+  b0 <- c(1, 2, 0.5, 1)
+  mu0 <- vimixr:::chol_ng_mean(c(0.8, -0.5, 0.3, 1, -0.2, 0.6), D)
+  up <- vimixr:::chol_ng_update(S, 15, a0, b0, 0.5, mu0)
+  M <- up$M
+  E_L <- matrix(0, D, D)
+  n_draws <- 20000
+  for (b in seq_len(n_draws)) {
+    L <- diag(sqrt(stats::rgamma(D, up$a1, up$b1)))
+    for (d in seq_len(D - 1)) {
+      idx <- (d + 1):D
+      A <- M[idx, idx, drop = FALSE]
+      m <- M[idx, d] - mu0[idx, d]/0.5
+      u <- -solve(A, m) + backsolve(chol(L[d, d]^2*A), stats::rnorm(D - d))
+      L[idx, d] <- u*L[d, d]
+    }
+    E_L <- E_L + tcrossprod(L)/n_draws
+  }
+  expect_lt(max(abs(E_L - up$moments$E_Lambda))/max(abs(E_L)), 0.01)
+})
+
+test_that("with prior means the Cholesky ELBO at its optimum is the log marginal likelihood", {
+  set.seed(13)
+  D <- 4
+  S <- crossprod(matrix(stats::rnorm(25*D), 25))
+  a0 <- c(1.5, 2, 2.5, 3)
+  b0 <- c(1, 2, 0.5, 1)
+  mu0 <- vimixr:::chol_ng_mean(matrix(stats::rnorm(D*D), D), D)
+  up <- vimixr:::chol_ng_update(S, 25, a0, b0, 0.3, mu0)
+  te <- vimixr:::chol_ng_terms(a0, b0, 0.3, up$a1, up$b1, up$M, up$moments)
+  ell <- -0.5*25*D*log(2*pi) + 0.5*25*up$moments$E_logdet -
+    0.5*sum(up$moments$E_Lambda*S)
+  expect_equal(ell + te[["e_prior"]] + te[["entropy"]],
+               chol_ng_log_ml_mu(S, 25, a0, b0, 0.3, mu0), tolerance = 1e-10)
+  # and the default mu0 argument of chol_ng_terms gives the same terms
+  te2 <- vimixr:::chol_ng_terms(a0, b0, 0.3, up$a1, up$b1, up$M, mu0 = mu0)
+  expect_equal(te2, te, tolerance = 1e-12)
+})
+
+test_that("both Cholesky models run with prior means, and mean 0 changes nothing", {
+  sim <- sim_chol(14, D = 3)
+  X <- sim$X
+  D <- ncol(X)
+  T0 <- 4
+  base <- list(X = X, variational_params = T0, prior_shape_alpha = 1,
+               prior_rate_alpha = 1, post_shape_alpha = 1,
+               post_rate_alpha = 1,
+               prior_mean_eta = matrix(colMeans(X), 1, D),
+               post_mean_eta = matrix(0.001, T0, D), maxit = 20,
+               log_prob_matrix = generate_log_prob(nrow(X), T0, 1),
+               covariance_type = "full", fixed_variance = FALSE)
+  odn <- c(base, list(cluster_specific_covariance = TRUE,
+                      variance_prior_type = "off-diagonal normal",
+                      prior_shape_d_cs_cov = matrix(2, 1, T0),
+                      prior_rate_d_cs_cov = 2, prior_var_offd_cs_cov = 1,
+                      post_shape_d_cs_cov = matrix(1, 1, T0),
+                      post_rate_d_cs_cov = matrix(1, T0, D),
+                      scaling_cov_eta = 1))
+  dec <- c(base, list(cluster_specific_covariance = FALSE,
+                      variance_prior_type = "decomposed",
+                      prior_shape_diag_decomp = 2, prior_rate_diag_decomp = 2,
+                      prior_var_offdiag_decomp = 1,
+                      post_shape_diag_decomp = matrix(1, 1, D),
+                      post_rate_diag_decomp = matrix(1, 1, D),
+                      prior_cov_eta = diag(D)*4,
+                      post_cov_eta = array(diag(D), c(D, D, T0))))
+  run <- function(args) suppressMessages(do.call(cvi_npmm, args))
+  sum_elbo <- function(res) vapply(res$optimisation$ELBO[-1], FUN = sum,
+                                   FUN.VALUE = numeric(1))
+  # mean 0 is the default
+  expect_equal(sum_elbo(run(c(odn, list(prior_mean_offd_cs_cov = 0)))),
+               sum_elbo(run(odn)))
+  expect_equal(sum_elbo(run(c(dec, list(prior_mean_offdiag_decomp = 0)))),
+               sum_elbo(run(dec)))
+  # nonzero means
+  r1 <- run(c(odn, list(prior_mean_offd_cs_cov = 0.4)))
+  for (k in seq_len(T0)) {
+    expect_gt(min(eigen(r1$posterior$Precision_cs[, , k], symmetric = TRUE,
+                        only.values = TRUE)$values), 0)
+  }
+  expect_true(all(is.finite(sum_elbo(r1))))
+  r2 <- run(c(dec, list(prior_mean_offdiag_decomp = c(0.4, -0.2, 0.1))))
+  expect_gt(min(eigen(r2$posterior$Precision, symmetric = TRUE,
+                      only.values = TRUE)$values), 0)
+  expect_true(all(is.finite(sum_elbo(r2))))
+  expect_false(isTRUE(all.equal(sum_elbo(r2), sum_elbo(run(dec)))))
+})

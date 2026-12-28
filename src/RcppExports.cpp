@@ -33,6 +33,27 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// laplace_sequential_sweep_cpp
+NumericMatrix laplace_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericMatrix& a0, const NumericMatrix& b0, const NumericVector& U, const NumericVector& E, const double k0, const double ea, const double va, const IntegerVector& order);
+RcppExport SEXP _vimixr_laplace_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP USEXP, SEXP ESEXP, SEXP k0SEXP, SEXP eaSEXP, SEXP vaSEXP, SEXP orderSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type X(XSEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type P(PSEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type Mu0(Mu0SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type a0(a0SEXP);
+    Rcpp::traits::input_parameter< const NumericMatrix& >::type b0(b0SEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type U(USEXP);
+    Rcpp::traits::input_parameter< const NumericVector& >::type E(ESEXP);
+    Rcpp::traits::input_parameter< const double >::type k0(k0SEXP);
+    Rcpp::traits::input_parameter< const double >::type ea(eaSEXP);
+    Rcpp::traits::input_parameter< const double >::type va(vaSEXP);
+    Rcpp::traits::input_parameter< const IntegerVector& >::type order(orderSEXP);
+    rcpp_result_gen = Rcpp::wrap(laplace_sequential_sweep_cpp(X, P, Mu0, a0, b0, U, E, k0, ea, va, order));
+    return rcpp_result_gen;
+END_RCPP
+}
 // lower_tri_stats
 Rcpp::NumericVector lower_tri_stats(const Rcpp::NumericMatrix& M);
 RcppExport SEXP _vimixr_lower_tri_stats(SEXP MSEXP) {
@@ -180,6 +201,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_vimixr_cum_clustprop", (DL_FUNC) &_vimixr_cum_clustprop, 1},
     {"_vimixr_cum_clustprop_var", (DL_FUNC) &_vimixr_cum_clustprop_var, 1},
+    {"_vimixr_laplace_sequential_sweep_cpp", (DL_FUNC) &_vimixr_laplace_sequential_sweep_cpp, 11},
     {"_vimixr_lower_tri_stats", (DL_FUNC) &_vimixr_lower_tri_stats, 1},
     {"_vimixr_mat_mult", (DL_FUNC) &_vimixr_mat_mult, 4},
     {"_vimixr_mat_mult_t", (DL_FUNC) &_vimixr_mat_mult_t, 3},

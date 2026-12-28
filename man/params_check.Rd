@@ -9,7 +9,7 @@ params_check(
   fixed_variance = FALSE,
   covariance_type = "diagonal",
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal")
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace")
 )
 }
 \arguments{
@@ -24,7 +24,8 @@ or not; can be TRUE or FALSE}
 
 \item{variance_prior_type}{prior distribution for the covariance matrix; can
 be "IW" or "decomposed" when cluster_specific_covariance = FALSE,
-or can be "IW", "sparse" or "off-diagonal normal" otherwise}
+or can be "IW", "sparse", "off-diagonal normal" or "laplace"
+otherwise}
 }
 \value{
 stops the code if the required list of arguments are not present

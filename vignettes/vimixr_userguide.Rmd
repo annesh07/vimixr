@@ -162,7 +162,7 @@ summary(res)
   plot(res)
 ```
 
-# Cluster-specific variance with Cholesky priors
+# Cluster-specific variance with Normal-Gamma priors
 ```{r csoffd, message=FALSE, fig.height=4, fig.width=7}
  res <- cvi_npmm(X, variational_params = 20, prior_shape_alpha = 0.001,
            prior_rate_alpha = 0.001, post_shape_alpha = 0.001,
