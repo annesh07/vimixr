@@ -29,8 +29,11 @@ static const int SWEEP_BLOCK = 256;
 //' @param Mu0 prior mean (length D)
 //' @param a0,b0 prior shapes and rates of the squared diagonal (T0 x D)
 //' @param U regressions (D x D x T0 array, strictly lower triangular)
-//' @param E expected inverse variances `E[1/tau]` (D x D x T0 array,
-//' strictly lower triangular)
+//' @param H off-diagonal precisions (D x D x T0 array, strictly lower
+//' triangular)
+//' @param a1,B1 posterior shapes and rates of the squared diagonal (T0 x D)
+//' @param lam squared Laplace rates (length T0); E[1/tau] is
+//' sqrt(lam / (U^2 a1/B1 + 1/H))
 //' @param k0 scaling of the prior covariance of the means
 //' @param ea mean of the concentration parameter alpha
 //' @param va variance of the concentration parameter alpha (0 if alpha is
@@ -50,7 +53,10 @@ NumericMatrix laplace_sequential_sweep_cpp(const NumericMatrix& X,
                                            const NumericMatrix& a0,
                                            const NumericMatrix& b0,
                                            const NumericVector& U,
-                                           const NumericVector& E,
+                                           const NumericVector& H,
+                                           const NumericMatrix& a1,
+                                           const NumericMatrix& B1,
+                                           const NumericVector& lam,
                                            const double k0, const double ea,
                                            const double va,
                                            const IntegerVector& order,
@@ -63,7 +69,27 @@ NumericMatrix laplace_sequential_sweep_cpp(const NumericMatrix& X,
   NumericMatrix Pn = clone(P);
   const Map<const MatrixXd> Xm(X.begin(), N, D);
   const double* Up = U.begin();
-  const double* Ep = E.begin();
+  // E[1/tau] = sqrt(lambda^2 / E[L^2]) below the diagonal, with
+  // E[L^2] = U^2 a1/B1 + 1/H
+  std::vector<double> Ev((size_t) T0 * DD, 0.0);
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(threads)
+#endif
+  for (int k = 0; k < T0; k++) {
+    FlushDenormals ftz;
+    const double* Uk = Up + (size_t) k * DD;
+    const double* Hk = H.begin() + (size_t) k * DD;
+    double* Ek = &Ev[(size_t) k * DD];
+    for (int d = 0; d < D; d++) {
+      const double ep = a1(k, d) / B1(k, d);
+      for (int j = d + 1; j < D; j++) {
+        const double u = Uk[j + (size_t) d * D];
+        const double el2 = u * u * ep + 1.0 / Hk[j + (size_t) d * D];
+        Ek[j + (size_t) d * D] = std::sqrt(lam[k] / el2);
+      }
+    }
+  }
+  const double* Ep = Ev.data();
 
   // y = B_k' x with B_k = I + U_k, for a block of samples (rows of Xb) and
   // every cluster, as matrix products: Yb[k] = Xb B_k

@@ -17,15 +17,20 @@
 #' the prior means of `L[j, d] / L[d, d]`, see [chol_ng_mean()]
 #' @param lambda if `FALSE`, the expected precision is not formed, see
 #' [chol_ng_moments()]
+#' @param M `NULL`, or `S + I/c0` when it is already formed (`S` is then not
+#' used)
 #'
 #' @return a list with `a1`, `b1`, `M` and the `moments` of the posterior
 #'
 #' @keywords internal
 #' @noRd
-chol_ng_update <- function(S, R, a0, b0, c0, mu0 = NULL, lambda = TRUE){
-  D <- nrow(S)
-  M <- S
-  diag(M) <- diag(M) + 1/c0
+chol_ng_update <- function(S, R, a0, b0, c0, mu0 = NULL, lambda = TRUE,
+                           M = NULL){
+  if (is.null(M)) {
+    M <- S
+    diag(M) <- diag(M) + 1/c0
+  }
+  D <- nrow(M)
   a1 <- rep_len(a0 + 0.5*R, D)
   if (is.null(mu0)) {
     fac <- chol_ng_factor(M)
@@ -98,7 +103,7 @@ chol_ng_columns <- function(M, mu0, c0, fac = chol_ng_factor(M)){
   D <- nrow(M)
   rev <- D:1
   r2 <- fac$r2
-  Tr <- fac$Tr
+  Tr <- t(fac$TrT)
   lower <- lower.tri(M)
   #means for mu0 = 0: minus the regression coefficients, rows of Tr
   B <- t(Tr)[rev, rev]
@@ -133,15 +138,16 @@ chol_ng_columns <- function(M, mu0, c0, fac = chol_ng_factor(M)){
 #'
 #' @param M scale matrix (D x D)
 #'
-#' @return a list with `r2` and `Tr`
+#' @return a list with `r2` and `TrT`, the transpose of `Tr`
 #'
 #' @keywords internal
 #' @noRd
 chol_ng_factor <- function(M){
-  D <- nrow(M)
-  Rc <- chol(M[D:1, D:1])
-  return(list("r2" = diag(Rc)^2,
-              "Tr" = t(backsolve(Rc, diag(diag(Rc), D)))))
+  #in C++: the Cholesky factor of M[D:1, D:1] by LAPACK (as chol()) and
+  #t(Tr) = R^{-1} diag(diag(R)) from the triangular inverse, the same matrix
+  #as backsolve(R, diag(diag(R), D)) at a third of the cost
+  f <- chol_ng_factor_cpp(M, vmx_blas(), vmx_threads())
+  return(list("r2" = f$r2, "TrT" = f$TrT))
 }
 
 
@@ -182,8 +188,8 @@ chol_ng_moments <- function(M, a1, b1, fac = chol_ng_factor(M),
     diag(V) <- 1
     rv <- D:1
     G <- V*rep(sqrt(E_psi), each = D)
-    G2 <- t(sqrt((D - seq_len(D))/cols$fac$r2)*cols$fac$Tr)[rv, rv]
-    E_Lambda <- if (lambda) tcrossprod(G) + tcrossprod(G2) else NULL
+    G2 <- chol_ng_lower_cpp(cols$fac$TrT, (D - seq_len(D))/cols$fac$r2)$G
+    E_Lambda <- if (lambda) lower_tcrossprod(G) + lower_tcrossprod(G2) else NULL
     return(list("E_Lambda" = E_Lambda, "factor" = G, "factor2" = G2,
                 "E_logdet" = sum(digamma(a1) - log(b1)),
                 "schur" = cols$schur, "p" = cols$p,
@@ -192,13 +198,14 @@ chol_ng_moments <- function(M, a1, b1, fac = chol_ng_factor(M),
   }
   rev <- D:1
   r2 <- fac$r2
-  Tr <- fac$Tr
-  t2 <- Rfast::rowsums(Tr^2)
   E_psi <- a1[rev]/b1[rev]
   w <- E_psi + (D - seq_len(D))/r2
-  #E_Lambda = G G' with G lower triangular
-  G <- t(sqrt(w)*Tr)[rev, rev]
-  E_Lambda <- if (lambda) tcrossprod(G) else NULL
+  #E_Lambda = G G' with G = t(sqrt(w)*Tr)[rev, rev] lower triangular, and
+  #t2 = rowSums(Tr^2)
+  lf <- chol_ng_lower_cpp(fac$TrT, w)
+  G <- lf$G
+  t2 <- lf$t2
+  E_Lambda <- if (lambda) lower_tcrossprod(G) else NULL
   out <- list("E_Lambda" = E_Lambda, "factor" = G, "factor2" = NULL,
               "E_logdet" = sum(digamma(a1) - log(b1)),
               "schur" = r2[rev],
@@ -208,6 +215,41 @@ chol_ng_moments <- function(M, a1, b1, fac = chol_ng_factor(M),
               "beta2" = (t2 - 1)[rev],
               "dev2" = (t2 - 1)[rev])
   return(out)
+}
+
+
+#' Moments of the Cholesky Normal-Gamma distribution of a cluster with few
+#' samples
+#'
+#' The quantities of [chol_ng_moments()] (prior means 0, `E_Lambda` not
+#' formed) from the output of `chol_ng_lowrank_cpp()`: the factor is not
+#' formed, the quadratic forms are computed by `chol_ng_lowrank_quad_cpp()`
+#' from `lowrank`.
+#'
+#' @param a1,b1 shapes and rates of the squared diagonal of `L`
+#' @param lr output of `chol_ng_lowrank_cpp()`
+#'
+#' @return a list as [chol_ng_moments()], with `factor` `NULL` and
+#' `lowrank` (`Z`, `g` and the weights `w` of the quadratic forms)
+#'
+#' @keywords internal
+#' @noRd
+chol_ng_moments_lowrank <- function(a1, b1, lr){
+  D <- length(a1)
+  rev <- D:1
+  r2 <- lr$r2
+  t2 <- lr$t2
+  E_psi <- a1[rev]/b1[rev]
+  w <- E_psi + (D - seq_len(D))/r2
+  return(list("E_Lambda" = NULL, "factor" = NULL, "factor2" = NULL,
+              "lowrank" = list("Z" = lr$Z, "g" = lr$g, "w" = w),
+              "E_logdet" = sum(digamma(a1) - log(b1)),
+              "schur" = r2[rev],
+              "p" = (seq_len(D) - 1)[rev],
+              "logdet_A" = c(0, cumsum(log(r2)))[seq_len(D)][rev],
+              "tr_Ainv" = c(0, cumsum(t2/r2))[seq_len(D)][rev],
+              "beta2" = (t2 - 1)[rev],
+              "dev2" = (t2 - 1)[rev]))
 }
 
 
@@ -228,7 +270,7 @@ chol_ng_moments <- function(M, a1, b1, fac = chol_ng_factor(M),
 chol_ng_terms <- function(a0, b0, c0, a1, b1, M,
                           mo = chol_ng_moments(M, a1, b1, mu0 = mu0, c0 = c0),
                           mu0 = NULL){
-  D <- nrow(M)
+  D <- length(mo$p)
   a0 <- rep_len(a0, D)
   b0 <- rep_len(b0, D)
   El <- digamma(a1) - log(b1)
@@ -311,7 +353,9 @@ elbo_cs_offd_normal <- function(X, inverts, params){
 #' are already computed
 #'
 #' @return a list with `model`, `quad` (N x T0), `logdet`, `dLd`, `e_prior`
-#' and `entropy` (length T0)
+#' and `entropy` (length T0), and `lowrank` (a list of length T0: the factors
+#' of the clusters computed by [chol_ng_moments_lowrank()], `NULL` for the
+#' others)
 #'
 #' @keywords internal
 #' @noRd
@@ -351,7 +395,8 @@ offd_kernel_stats <- function(X, params, moments = NULL){
 offd_stats_init <- function(N, T0){
   return(list("model" = "off-diagonal normal", "quad" = matrix(0, N, T0),
               "logdet" = numeric(T0), "dLd" = numeric(T0),
-              "e_prior" = numeric(T0), "entropy" = numeric(T0)))
+              "e_prior" = numeric(T0), "entropy" = numeric(T0),
+              "lowrank" = vector("list", T0)))
 }
 
 #' @rdname offd_stats_init
@@ -364,14 +409,23 @@ offd_stats_add <- function(st, i, mo, params, X){
   a1 <- chol_ng_expand(params$post_shape_d_cs_cov, T0, D)[i,]
   B1 <- params$post_rate_d_cs_cov[i,]
   c0 <- params$prior_var_offd_cs_cov
-  te <- chol_ng_terms(a0, b0, c0, a1, B1, params$post_scale_offd_cs_cov[,,i], mo)
+  te <- chol_ng_terms(a0, b0, c0, a1, B1, NULL, mo)
   m <- params$post_mean_eta[i, , drop = FALSE]
   d0 <- c(m) - c(params$prior_mean_eta)
-  st$dLd[i] <- sum(crossprod(mo$factor, d0)^2)
-  q <- quad_forms(X, m, mo$factor)
-  if (!is.null(mo$factor2)) {
-    st$dLd[i] <- st$dLd[i] + sum(crossprod(mo$factor2, d0)^2)
-    q <- q + quad_forms(X, m, mo$factor2)
+  if (!is.null(mo$lowrank)) {
+    lq <- chol_ng_lowrank_quad_cpp(X, c(m), c(params$prior_mean_eta),
+                                   mo$lowrank$Z, mo$lowrank$g, mo$lowrank$w,
+                                   c0, vmx_threads())
+    st$dLd[i] <- lq$dLd
+    q <- lq$quad
+    st$lowrank[i] <- list(mo$lowrank)
+  } else {
+    st$dLd[i] <- sum(crossprod(mo$factor, d0)^2)
+    q <- quad_forms(X, m, mo$factor)
+    if (!is.null(mo$factor2)) {
+      st$dLd[i] <- st$dLd[i] + sum(crossprod(mo$factor2, d0)^2)
+      q <- q + quad_forms(X, m, mo$factor2)
+    }
   }
   st$quad[, i] <- q
   st$logdet[i] <- mo$E_logdet
@@ -395,7 +449,7 @@ reorder_kernel_stats <- function(st, ord){
     x <- st[[f]]
     if (is.matrix(x)) {
       st[[f]] <- x[, ord, drop = FALSE]
-    } else if (is.numeric(x) && length(x) == length(ord)) {
+    } else if ((is.numeric(x) || is.list(x)) && length(x) == length(ord)) {
       st[[f]] <- x[ord]
     }
   }

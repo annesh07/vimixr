@@ -72,16 +72,31 @@ vmx_weight_floor <- 1e-12
 #' @param G lower triangular factors (D x D x T0 array, or a D x D matrix
 #' when T0 = 1)
 #' @param V `NULL` or diagonal terms (T0 x D)
+#' @param upper `TRUE` if the factors are upper triangular
 #'
 #' @return a N x T0 matrix
 #'
 #' @keywords internal
 #' @noRd
-quad_forms <- function(X, M, G, V = NULL){
+quad_forms <- function(X, M, G, V = NULL, upper = FALSE){
   if (is.null(V)) {
     V <- matrix(0, 0, 0)
   }
-  return(quad_forms_cpp(X, M, as.vector(G), V, vmx_threads(), vmx_blas()))
+  return(quad_forms_cpp(X, M, as.vector(G), V, vmx_threads(), vmx_blas(),
+                        upper))
+}
+
+
+#' Inverse of an upper triangular matrix
+#'
+#' @param R upper triangular matrix, such as the output of `chol()`
+#'
+#' @return `backsolve(R, diag(nrow(R)))`, with LAPACK's triangular inverse
+#'
+#' @keywords internal
+#' @noRd
+tri_inverse <- function(R){
+  return(tri_inverse_upper_cpp(R, vmx_blas(), vmx_threads()))
 }
 
 
@@ -128,6 +143,21 @@ lower_factor <- function(A){
 spd_inverse <- function(A){
   R <- chol(A)
   return(list("inv" = chol2inv(R), "logdet" = 2*sum(log(diag(R)))))
+}
+
+
+#' Inverse of a symmetric positive definite matrix
+#'
+#' The same as `Rfast::spdinv()`, through LAPACK.
+#'
+#' @param A matrix (D x D)
+#'
+#' @return the inverse of `A`
+#'
+#' @keywords internal
+#' @noRd
+spd_inv <- function(A){
+  return(chol2inv(chol(A)))
 }
 
 
@@ -198,4 +228,50 @@ slice_trace <- function(L2, A){
   At <- t(A)
   storage.mode(At) <- "double"
   return(c(slice_dot_cpp(as.vector(L2), At, vmx_threads())))
+}
+
+
+#' Slices of a D x D x T0 array in a new order
+#'
+#' @param A array (D x D x T0)
+#' @param ord new order of the slices
+#'
+#' @return `A[, , ord, drop = FALSE]`
+#'
+#' @keywords internal
+#' @noRd
+permute_slices <- function(A, ord){
+  if (length(dim(A)) != 3) {
+    return(A[, , ord, drop = FALSE])
+  }
+  return(permute_slices_cpp(A, as.integer(ord)))
+}
+
+
+#' G G' for a lower triangular G
+#'
+#' @param G lower triangular matrix
+#'
+#' @return `tcrossprod(G)`, from blocks of the triangle
+#'
+#' @keywords internal
+#' @noRd
+lower_tcrossprod <- function(G){
+  return(lower_tcrossprod_cpp(G, vmx_threads(), vmx_blas()))
+}
+
+
+#' Inverses of the slices of an array of symmetric positive definite matrices
+#'
+#' @param A D x D x T0 array
+#'
+#' @return the array of the `chol2inv(chol(A[, , k]))`
+#'
+#' @keywords internal
+#' @noRd
+spd_inverse_all <- function(A){
+  if (length(dim(A)) != 3) {
+    return(array(apply(A, 3, function(x){spd_inv(x)}), dim = dim(A)))
+  }
+  return(spd_inverse_all_cpp(A, vmx_threads(), vmx_blas()))
 }

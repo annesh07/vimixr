@@ -267,7 +267,11 @@ OpenMP threads: by default as many as the physical cores, or the number
 set with \code{options(vimixr.threads = n)}. The other matrix operations use the
 BLAS and LAPACK libraries of R: for large dimensions an optimised BLAS
 (such as OpenBLAS or MKL) makes them much faster than the reference BLAS
-that R uses by default on Windows.
+that R uses by default on Windows. With the cluster-specific
+Inverse-Wishart (diagonal prior scale) and off-diagonal normal models, a
+cluster with fewer samples than a third of the dimension D is handled
+exactly through small matrices (Woodbury identity), at a cost linear in D
+apart from forming its D x D scale matrix.
 }
 
 \examples{

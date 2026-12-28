@@ -339,14 +339,19 @@ CVI_update_function <- function(fixed_variance = FALSE,
           nu1 <- nu0 + matrix(RP, nrow=1)
           for (i in 1:T0){
             L1[i,] <- (Mu0*k0 + SX[i,])/(k0 + RP[i])
-            #V0 + scatter around the mean + k0 (mean - Mu0)(mean - Mu0)'
-            V1[,,i] <- V0 + weighted_scatter(X, P[,i], L1[i,]) +
-              k0*tcrossprod(L1[i,] - c(Mu0)) + diag(1e-6, D)
           }
+          #V0 + scatter around the mean + k0 (mean - Mu0)(mean - Mu0)' +
+          #diag(1e-6, D) for each cluster (in C++)
+          V1 <- iw_scale_cpp(X, P, L1, c(Mu0), k0,
+                             matrix(as.double(V0), D, D), vmx_threads(),
+                             vmx_blas())
           params$post_df_cs_cov <- nu1
           params$post_scale_cs_cov <- V1
           params$post_mean_eta <- L1
-          st <- iw_cs_kernel_stats(X, params)
+          #the scale matrices are V0 + diag(1e-6) + Z'Z with Z the weighted
+          #samples: the kernel quantities of the clusters with few samples
+          #follow from small matrices
+          st <- iw_cs_kernel_stats(X, params, P = P)
           #expectation of log-determinant of inverse of data covariance matrix
           E_log_C0 <- st$E_log_C0
 
@@ -361,7 +366,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
           Plog <- Plog[,ord]
           P <- P[,ord]
           L1 <- L1[ord,]
-          V1 <- V1[,,ord]
+          V1 <- permute_slices(V1, ord)
           nu1 <- nu1[1,ord, drop=FALSE]
           
           params$post_df_cs_cov <- nu1
@@ -387,23 +392,33 @@ CVI_update_function <- function(fixed_variance = FALSE,
             L1[i,] <- (Mu0*k0 + SX[i,])/(k0 + RP[i])
           }
           params$post_mean_eta <- L1
-          if (length(dim(params$post_scale_offd_cs_cov)) != 3) {
-            params$post_scale_offd_cs_cov <- array(0, c(D, D, T0))
-          }
+          #scatter around the mean + k0 (mean - Mu0)(mean - Mu0)' + I/c0 for
+          #each cluster (in C++)
+          params$post_scale_offd_cs_cov <- offd_scale_cpp(X, P, L1, c(Mu0), k0,
+                                                          c0, vmx_threads(),
+                                                          vmx_blas())
           st <- offd_stats_init(N, T0)
           for (i in 1:T0){
-            S <- weighted_scatter(X, P[,i], L1[i,]) +
-              k0*tcrossprod(L1[i,] - c(Mu0))
-            kernel <- chol_ng_update(S, RP[i], a0[i,], b0[i,], c0, mu0,
-                                     lambda = FALSE)
-            a1[i,] <- kernel$a1
-            B1[i,] <- kernel$b1
+            if (is.null(mu0) && 3*(sum(P[,i] > vmx_weight_floor) + 1) <= D) {
+              #fewer samples than dimensions: the factor from small matrices
+              lr <- chol_ng_lowrank_cpp(X, P[,i], L1[i,], c(Mu0), k0, c0)
+              a1[i,] <- rep_len(a0[i,] + 0.5*RP[i], D)
+              B1[i,] <- rep_len(b0[i,], D) + 0.5*(lr$r2[D:1] - 1/c0)
+              mo <- chol_ng_moments_lowrank(a1[i,], B1[i,], lr)
+            } else {
+              kernel <- chol_ng_update(NULL, RP[i], a0[i,], b0[i,], c0, mu0,
+                                       lambda = FALSE,
+                                       M = params$post_scale_offd_cs_cov[,,i])
+              a1[i,] <- kernel$a1
+              B1[i,] <- kernel$b1
+              mo <- kernel$moments
+              rm(kernel)
+            }
             params$post_shape_d_cs_cov <- a1
             params$post_rate_d_cs_cov <- B1
-            params$post_scale_offd_cs_cov[,,i] <- kernel$M
-            st <- offd_stats_add(st, i, kernel$moments, params, X)
+            st <- offd_stats_add(st, i, mo, params, X)
           }
-          rm(kernel)
+          rm(mo)
           loglik <- -0.5*st$quad +
             rep(-0.5*D*log(2*pi) + 0.5*st$logdet - 0.5*D/(k0 + RP), each = N)
 
@@ -417,8 +432,8 @@ CVI_update_function <- function(fixed_variance = FALSE,
 
           params$post_shape_d_cs_cov <- a1[ord, , drop = FALSE]
           params$post_rate_d_cs_cov <- B1[ord, , drop = FALSE]
-          params$post_scale_offd_cs_cov <- params$post_scale_offd_cs_cov[, , ord,
-                                                                     drop = FALSE]
+          params$post_scale_offd_cs_cov <- permute_slices(params$post_scale_offd_cs_cov,
+                                                          ord)
           params$post_mean_eta <- L1[ord, , drop = FALSE]
           params$log_prob_matrix <- Plog
           params$P <- P

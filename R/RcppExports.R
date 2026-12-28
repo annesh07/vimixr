@@ -24,7 +24,8 @@ cum_clustprop_var <- function(P1) {
 #' Quadratic forms of the rows of X under each cluster
 #'
 #' Q[n, k] = |(x_n - m_k)' G_k|^2 + sum_j v[k, j] (x_nj - m_kj)^2, with G_k the
-#' lower triangle of G[, , k], so that E[Lambda_k] = G_k G_k' + diag(v[k, ]).
+#' lower (or upper) triangle of G[, , k], so that
+#' E[Lambda_k] = G_k G_k' + diag(v[k, ]).
 #'
 #' @param X data (N x D)
 #' @param M means (T0 x D)
@@ -32,9 +33,10 @@ cum_clustprop_var <- function(P1) {
 #' @param V diagonal terms (T0 x D), or a 0 x 0 matrix for none
 #' @param threads number of threads
 #' @param blas use R's BLAS for the products instead of Eigen
+#' @param upper the factors are upper instead of lower triangular
 #' @noRd
-quad_forms_cpp <- function(X, M, G, V, threads, blas) {
-    .Call(`_vimixr_quad_forms_cpp`, X, M, G, V, threads, blas)
+quad_forms_cpp <- function(X, M, G, V, threads, blas, upper) {
+    .Call(`_vimixr_quad_forms_cpp`, X, M, G, V, threads, blas, upper)
 }
 
 #' Weighted scatter matrix of the rows of X around m
@@ -60,6 +62,26 @@ weighted_scatter_cpp <- function(X, w, m, thr, threads, blas) {
 #' @noRd
 crossprod_cpp <- function(Z, threads, blas) {
     .Call(`_vimixr_crossprod_cpp`, Z, threads, blas)
+}
+
+#' G G' for a lower triangular G
+#'
+#' @param G lower triangular matrix (D x D); its upper triangle is not used
+#' @param threads number of threads
+#' @param blas use R's BLAS for the products instead of Eigen
+#' @noRd
+lower_tcrossprod_cpp <- function(G, threads, blas) {
+    .Call(`_vimixr_lower_tcrossprod_cpp`, G, threads, blas)
+}
+
+#' Slices of a D x D x T0 array in a new order
+#'
+#' @param A array (D x D x T0)
+#' @param ord new order of the slices (1-based)
+#' @return A[, , ord]
+#' @noRd
+permute_slices_cpp <- function(A, ord) {
+    .Call(`_vimixr_permute_slices_cpp`, A, ord)
 }
 
 #' Product of a large matrix with a small one, without copying the large one
@@ -96,13 +118,52 @@ slice_dot_cpp <- function(L2, At, threads) {
     .Call(`_vimixr_slice_dot_cpp`, L2, At, threads)
 }
 
+#' Inverse of an upper triangular matrix
+#'
+#' @param R upper triangular matrix (D x D)
+#' @param blas use LAPACK instead of Eigen
+#' @param threads number of threads (Eigen)
+#' @noRd
+tri_inverse_upper_cpp <- function(R, blas, threads) {
+    .Call(`_vimixr_tri_inverse_upper_cpp`, R, blas, threads)
+}
+
+#' Cholesky factor of a scale matrix in reverse order, for the Cholesky
+#' Normal-Gamma kernels
+#'
+#' With M[D:1, D:1] = R'R (R = chol(M[D:1, D:1]), by LAPACK as chol() does):
+#' r2 = diag(R)^2 and TrT = R^{-1} diag(diag(R)), the transpose of Tr in
+#' chol_ng_factor().
+#'
+#' @param M scale matrix (D x D)
+#' @param blas use LAPACK for the Cholesky factor and the triangular inverse
+#' instead of Eigen
+#' @param threads number of threads (Eigen)
+#' @noRd
+chol_ng_factor_cpp <- function(M, blas, threads) {
+    .Call(`_vimixr_chol_ng_factor_cpp`, M, blas, threads)
+}
+
+#' Lower triangular factor of the expected precision of a Cholesky
+#' Normal-Gamma kernel
+#'
+#' G = (TrT diag(sqrt(w)))[D:1, D:1] and t2 = colSums(TrT^2), as in
+#' chol_ng_moments().
+#'
+#' @param TrT output of chol_ng_factor_cpp()
+#' @param w weights (length D)
+#' @noRd
+chol_ng_lower_cpp <- function(TrT, w) {
+    .Call(`_vimixr_chol_ng_lower_cpp`, TrT, w)
+}
+
 #' Means of the off-diagonal ratios of the Laplace Cholesky kernels
 #'
 #' For each column d, with idx = (d + 1):D, s = Z[, idx]' Z[, d] and
 #' e = E[idx, d]: U[idx, d] = -(Z[, idx]' Z[, idx] + diag(e))^{-1} s and
 #' q[d] = |Z[, d]|^2 + U[idx, d]' s. The system is solved by Cholesky when
 #' it has at most n = nrow(Z) unknowns, and through the n x n Woodbury
-#' system otherwise.
+#' system otherwise (all those systems formed at once by matrix products).
 #'
 #' @param Z weighted and centred data (n x D)
 #' @param E precisions E[1/tau] of the Laplace mixing variances (D x D)
@@ -112,6 +173,98 @@ slice_dot_cpp <- function(L2, At, threads) {
 #' @noRd
 laplace_column_solve_cpp <- function(Z, E, threads, blas) {
     .Call(`_vimixr_laplace_column_solve_cpp`, Z, E, threads, blas)
+}
+
+#' Kernel step of the clusters of the Laplace Cholesky model
+#'
+#' For each cluster k: E[1/tau] from the current posterior (U, H, a1, B1),
+#' the weighted and centred data Z (the samples with weight above 1e-12,
+#' then the prior term of the mean), the column regressions and the new
+#' posterior of the cluster: the computations of laplace_kernel_step().
+#'
+#' @param X data (N x D)
+#' @param P allocation probabilities (N x T0)
+#' @param L1 means of the clusters (T0 x D)
+#' @param Mu0 prior mean (length D)
+#' @param k0 scaling of the prior covariance of the mean
+#' @param U,H off-diagonal means and precisions (D x D x T0)
+#' @param a1,B1 posterior shapes and rates of the squared diagonal (T0 x D)
+#' @param lam squared Laplace rates (length T0)
+#' @param a0,b0 prior shapes and rates (T0 x D)
+#' @param RP sizes of the clusters (length T0)
+#' @param threads number of threads
+#' @param blas use R's BLAS and LAPACK
+#' @return a list with a1, b1 (T0 x D), U, H (D x D x T0), Q1 and S1 (T0 x D)
+#' @noRd
+laplace_kernel_all_cpp <- function(X, P, L1, Mu0, k0, U, H, a1, B1, lam, a0, b0, RP, threads, blas) {
+    .Call(`_vimixr_laplace_kernel_all_cpp`, X, P, L1, Mu0, k0, U, H, a1, B1, lam, a0, b0, RP, threads, blas)
+}
+
+#' Kernels of the Laplace Cholesky model for fixed allocations
+#'
+#' The kernel step of laplace_kernel_all_cpp(), then the variance steps
+#' with SQUAREM extrapolation of laplace_variance_loop_cpp(), on the same
+#' arrays: the computations of laplace_inner_update().
+#'
+#' @inheritParams laplace_kernel_all_cpp
+#' @param elbo_const the terms of laplace_variance_elbo() that do not change
+#' @param tol relative tolerance on the ELBO
+#' @param max_cycles maximum number of SQUAREM cycles
+#' @return a list with a1, b1 (T0 x D), U, H (D x D x T0), Q1, S1 (T0 x D)
+#' and the number of variance steps
+#' @noRd
+laplace_inner_cpp <- function(X, P, L1, Mu0, k0, U, H, a1, B1, lam, a0, b0, RP, elbo_const, tol, max_cycles, threads, blas) {
+    .Call(`_vimixr_laplace_inner_cpp`, X, P, L1, Mu0, k0, U, H, a1, B1, lam, a0, b0, RP, elbo_const, tol, max_cycles, threads, blas)
+}
+
+#' Kernel quantities of the clusters of the Laplace Cholesky model
+#'
+#' The expected precision of cluster k is G G' + diag(v) with
+#' G = B diag(sqrt(E[psi])) lower triangular (B unit lower triangular with
+#' the off-diagonal means) and v the row sums of the variances of the
+#' off-diagonal elements. Returns the quadratic forms of the samples around
+#' the means (N x T0), the quadratic forms dLd of the means around Mu0, and
+#' the off-diagonal prior and entropy terms of the ELBO: the computations of
+#' laplace_kernel_stats() for all the clusters.
+#'
+#' @param X data (N x D)
+#' @param L1 means of the clusters (T0 x D)
+#' @param Mu0 prior mean (length D)
+#' @param U,H off-diagonal means and precisions (D x D x T0)
+#' @param a1,B1 posterior shapes and rates of the squared diagonal (T0 x D)
+#' @param lam squared Laplace rates (length T0)
+#' @param threads number of threads
+#' @param blas use R's BLAS
+#' @noRd
+laplace_stats_all_cpp <- function(X, L1, Mu0, U, H, a1, B1, lam, threads, blas) {
+    .Call(`_vimixr_laplace_stats_all_cpp`, X, L1, Mu0, U, H, a1, B1, lam, threads, blas)
+}
+
+#' Expected precisions of the clusters of the Laplace Cholesky model
+#'
+#' E[Lambda] = G G' + diag(v) for each cluster, with G and v as in
+#' laplace_stats_all_cpp(): laplace_moments()$E_Lambda for all the
+#' clusters, with G G' from blocks of the triangular factor.
+#'
+#' @param U,H off-diagonal means and precisions (D x D x T0)
+#' @param a1,B1 posterior shapes and rates of the squared diagonal (T0 x D)
+#' @param threads number of threads
+#' @param blas use R's BLAS
+#' @return a D x D x T0 array
+#' @noRd
+laplace_precision_all_cpp <- function(U, H, a1, B1, threads, blas) {
+    .Call(`_vimixr_laplace_precision_all_cpp`, U, H, a1, B1, threads, blas)
+}
+
+#' Initial off-diagonal precisions of the Laplace Cholesky model
+#'
+#' @param D dimension
+#' @param lam squared Laplace rates (length T0)
+#' @return a D x D x T0 array with lam[k] below the diagonal of slice k and 0
+#' elsewhere
+#' @noRd
+laplace_init_prec_cpp <- function(D, lam) {
+    .Call(`_vimixr_laplace_init_prec_cpp`, D, lam)
 }
 
 #' One sequential sweep of the allocation update for the Laplace Cholesky
@@ -129,8 +282,11 @@ laplace_column_solve_cpp <- function(Z, E, threads, blas) {
 #' @param Mu0 prior mean (length D)
 #' @param a0,b0 prior shapes and rates of the squared diagonal (T0 x D)
 #' @param U regressions (D x D x T0 array, strictly lower triangular)
-#' @param E expected inverse variances `E[1/tau]` (D x D x T0 array,
-#' strictly lower triangular)
+#' @param H off-diagonal precisions (D x D x T0 array, strictly lower
+#' triangular)
+#' @param a1,B1 posterior shapes and rates of the squared diagonal (T0 x D)
+#' @param lam squared Laplace rates (length T0); E[1/tau] is
+#' sqrt(lam / (U^2 a1/B1 + 1/H))
 #' @param k0 scaling of the prior covariance of the means
 #' @param ea mean of the concentration parameter alpha
 #' @param va variance of the concentration parameter alpha (0 if alpha is
@@ -143,8 +299,8 @@ laplace_column_solve_cpp <- function(Z, E, threads, blas) {
 #'
 #' @keywords internal
 #' @noRd
-laplace_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, U, E, k0, ea, va, order, threads, blas) {
-    .Call(`_vimixr_laplace_sequential_sweep_cpp`, X, P, Mu0, a0, b0, U, E, k0, ea, va, order, threads, blas)
+laplace_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, U, H, a1, B1, lam, k0, ea, va, order, threads, blas) {
+    .Call(`_vimixr_laplace_sequential_sweep_cpp`, X, P, Mu0, a0, b0, U, H, a1, B1, lam, k0, ea, va, order, threads, blas)
 }
 
 #' Variance steps of the Laplace Cholesky model with SQUAREM extrapolation
@@ -175,6 +331,171 @@ laplace_variance_loop_cpp <- function(U, H, B1, a1, b0, a0, Q1, S1, lam, RP, elb
 #' @export
 lower_tri_stats <- function(M) {
     .Call(`_vimixr_lower_tri_stats`, M)
+}
+
+#' Scale matrices of the cluster-specific Inverse-Wishart model
+#'
+#' V1[, , k] = V0 + S_k + k0 (m_k - Mu0)(m_k - Mu0)' + diag(1e-6, D), with
+#' S_k the weighted scatter matrix of the samples around m_k (weights above
+#' 1e-12), in the same order of operations as in R.
+#'
+#' @param X data (N x D)
+#' @param P allocation probabilities (N x T0)
+#' @param L1 means (T0 x D)
+#' @param Mu0 prior mean (length D)
+#' @param k0 scaling of the prior covariance of the means
+#' @param V0 prior scale (D x D)
+#' @param threads number of threads
+#' @param blas use R's BLAS
+#' @return a D x D x T0 array
+#' @noRd
+iw_scale_cpp <- function(X, P, L1, Mu0, k0, V0, threads, blas) {
+    .Call(`_vimixr_iw_scale_cpp`, X, P, L1, Mu0, k0, V0, threads, blas)
+}
+
+#' Kernel quantities of the cluster-specific Inverse-Wishart model
+#'
+#' For each cluster: E[C0^{-1}] = nu1 V1^{-1}, the quadratic forms of the
+#' samples around the mean (N x T0), logdet(V1), m' E m, m' E Mu0,
+#' Mu0' E Mu0 and tr(V0 E), with E = E[C0^{-1}]. From the Cholesky factor of
+#' V1[, , k] or, when P is given, V0 is diagonal and the cluster has fewer
+#' samples than a third of D, exactly from the (n + 1) x (n + 1) matrix
+#' K = I + Z A^{-1} Z' with A = V0 + diag(1e-6), V1 = A + Z'Z.
+#'
+#' @param X data (N x D)
+#' @param P allocation probabilities (N x T0), or a 0 x 0 matrix
+#' @param L1 means (T0 x D)
+#' @param Mu0 prior mean (length D)
+#' @param k0 scaling of the prior covariance of the means
+#' @param V1 scale matrices (D x D x T0)
+#' @param V0 prior scale (D x D)
+#' @param V0_diag whether V0 is diagonal
+#' @param nu1 degrees of freedom (length T0)
+#' @param threads number of threads
+#' @param blas use R's BLAS and LAPACK
+#' @return a list with quad, logdet_V1, mLm, mLmu, muLmu, trV0L (by cluster),
+#' lowrank (whether the cluster used the small matrix) and W: for those
+#' clusters W = L^{-1} Z A^{-1/2} with K = L L', NULL for the others
+#' @noRd
+iw_stats_cpp <- function(X, P, L1, Mu0, k0, V1, V0, V0_diag, nu1, threads, blas) {
+    .Call(`_vimixr_iw_stats_cpp`, X, P, L1, Mu0, k0, V1, V0, V0_diag, nu1, threads, blas)
+}
+
+#' Inverses of symmetric positive definite matrices
+#'
+#' For each slice of A: chol2inv(chol(A[, , k])) with LAPACK, or from the
+#' Cholesky factor by Eigen: A^{-1} = R^{-1} R^{-T}.
+#'
+#' @param A D x D x T0 array
+#' @param threads number of threads
+#' @param blas use LAPACK
+#' @noRd
+spd_inverse_all_cpp <- function(A, threads, blas) {
+    .Call(`_vimixr_spd_inverse_all_cpp`, A, threads, blas)
+}
+
+#' Scale matrices of the cluster-specific Cholesky Normal-Gamma model
+#'
+#' M[, , k] = S_k + k0 (m_k - Mu0)(m_k - Mu0)' + diag(1/c0, D), with S_k
+#' the weighted scatter matrix of the samples around m_k (weights above
+#' 1e-12), in the same order of operations as in R.
+#'
+#' @inheritParams iw_scale_cpp
+#' @param c0 prior variance of the off-diagonal elements
+#' @return a D x D x T0 array
+#' @noRd
+offd_scale_cpp <- function(X, P, L1, Mu0, k0, c0, threads, blas) {
+    .Call(`_vimixr_offd_scale_cpp`, X, P, L1, Mu0, k0, c0, threads, blas)
+}
+
+#' Cholesky Normal-Gamma factor of a cluster with few samples
+#'
+#' With M = Z'Z + I/c0 (Z: the weighted and centred samples of the cluster,
+#' weights above 1e-12, then the prior term of the mean) and the variables in
+#' reverse order, variable e (t = D - e in reverse order) regressed on those
+#' after it (P = (e + 1):D) has residual variance r2[t] = M[e, e] -
+#' M[e, P] M[P, P]^{-1} M[P, e] = 1/c0 + z_e' g_e and regression
+#' coefficients beta_e = c0 Z_P' g_e, with z_e = Z[, e], g_e = K_P^{-1} z_e
+#' and K_P = I + c0 Z_P Z_P' (Woodbury identity). K_P grows by one rank-one
+#' term per variable, so its Cholesky factor is updated in O(n^2). Returns
+#' r2 and t2 = 1 + |beta_e|^2 in reverse order (as chol_ng_factor() and
+#' chol_ng_moments()), and Z and the g_e (columns of g) for the quadratic
+#' forms.
+#'
+#' @param X data (N x D)
+#' @param w weights of the samples (length N)
+#' @param m mean of the cluster (length D)
+#' @param Mu0 prior mean (length D)
+#' @param k0 scaling of the prior covariance of the mean
+#' @param c0 prior variance of the off-diagonal elements
+#' @noRd
+chol_ng_lowrank_cpp <- function(X, w, m, Mu0, k0, c0) {
+    .Call(`_vimixr_chol_ng_lowrank_cpp`, X, w, m, Mu0, k0, c0)
+}
+
+#' Quadratic forms of the Cholesky Normal-Gamma kernel of a cluster with few
+#' samples
+#'
+#' sum_t w[t] res_t(y)^2 for y = x_n - m (each sample) and y = m - Mu0, with
+#' res_t(y) = y_e - c0 g_e' Z_P y_P the residual of the regression of
+#' variable e = D - t on the variables after it (see chol_ng_lowrank_cpp()):
+#' the quadratic forms |G' y|^2 of chol_ng_moments(), from Z and g.
+#'
+#' @param X data (N x D)
+#' @param m mean of the cluster (length D)
+#' @param Mu0 prior mean (length D)
+#' @param Z,g from chol_ng_lowrank_cpp()
+#' @param wt weights w of chol_ng_moments() (length D, reverse order)
+#' @param c0 prior variance of the off-diagonal elements
+#' @param threads number of threads
+#' @return a list with quad (length N) and dLd
+#' @noRd
+chol_ng_lowrank_quad_cpp <- function(X, m, Mu0, Z, g, wt, c0, threads) {
+    .Call(`_vimixr_chol_ng_lowrank_quad_cpp`, X, m, Mu0, Z, g, wt, c0, threads)
+}
+
+#' Inverses of the scale matrices of the cluster-specific Inverse-Wishart
+#' model
+#'
+#' V1[, , k]^{-1} = A^{-1/2} (I - W'W) A^{-1/2} (Woodbury identity) for the
+#' clusters with W (see iw_stats_cpp()), chol2inv(chol(V1[, , k])) for the
+#' others, see spd_inverse_all_cpp().
+#'
+#' @param V1 scale matrices (D x D x T0)
+#' @param W list of length T0 of the matrices W, or NULL
+#' @param a diagonal of A, V0 + diag(1e-6)
+#' @param threads number of threads
+#' @param blas use R's BLAS and LAPACK
+#' @noRd
+iw_inverse_all_cpp <- function(V1, W, a, threads, blas) {
+    .Call(`_vimixr_iw_inverse_all_cpp`, V1, W, a, threads, blas)
+}
+
+#' Expected precision of the Cholesky Normal-Gamma kernel of a cluster with
+#' few samples
+#'
+#' E[Lambda] = sum_e w_e tau_e tau_e', tau_e = e_e - beta_e (see
+#' chol_ng_lowrank_cpp()): for i > j, E[i, j] = z_i' v_j with
+#' v_j = c0^2 Q_j z_j - c0 w_j g_j and Q_j = sum_{e < j} w_e g_e g_e', and
+#' E[j, j] = w_j + c0^2 z_j' Q_j z_j; O(D^2 n) instead of O(D^3).
+#'
+#' @param Z,g from chol_ng_lowrank_cpp()
+#' @param wt weights w of chol_ng_moments() (length D, reverse order)
+#' @param c0 prior variance of the off-diagonal elements
+#' @param threads number of threads
+#' @param blas use R's BLAS
+#' @return a D x D matrix
+#' @noRd
+chol_ng_lowrank_lambda_cpp <- function(Z, g, wt, c0, threads, blas) {
+    .Call(`_vimixr_chol_ng_lowrank_lambda_cpp`, Z, g, wt, c0, threads, blas)
+}
+
+#' Whether a matrix is diagonal
+#'
+#' @param A a square matrix
+#' @noRd
+is_diagonal_cpp <- function(A) {
+    .Call(`_vimixr_is_diagonal_cpp`, A)
 }
 
 #' mat_mult

@@ -86,8 +86,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                    variance_prior_type)
       
       C00 <- diag(D)/varargs$prior_precision_scalar_eta #covariance of DP mean parameters
-      inverts[["inv_C0"]] <- Rfast::spdinv(varargs$cov_data)
-      inverts[["inv_C00"]] <- Rfast::spdinv(C00)
+      inverts[["inv_C0"]] <- spd_inv(varargs$cov_data)
+      inverts[["inv_C00"]] <- spd_inv(C00)
       
     } else {
       params$prior_shape_scalar_cov <- varargs$prior_shape_scalar_cov
@@ -101,7 +101,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                    variance_prior_type)
       
       C00 <- diag(D)/varargs$prior_precision_scalar_eta #covariance of DP mean parameters
-      inverts[["inv_C00"]] <- Rfast::spdinv(C00)
+      inverts[["inv_C00"]] <- spd_inv(C00)
       
     }
     
@@ -115,8 +115,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                    cluster_specific_covariance,
                    variance_prior_type)
       
-      inverts[["inv_C0"]] <- Rfast::spdinv(varargs$cov_data)
-      inverts[["inv_C00"]] <- Rfast::spdinv(varargs$prior_cov_eta)
+      inverts[["inv_C0"]] <- spd_inv(varargs$cov_data)
+      inverts[["inv_C00"]] <- spd_inv(varargs$prior_cov_eta)
       
       
     } else {
@@ -132,8 +132,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                        cluster_specific_covariance,
                        variance_prior_type)
           
-          inverts[["inv_V0"]] <- Rfast::spdinv(varargs$prior_scale_cov)
-          inverts[["inv_C00"]] <- Rfast::spdinv(varargs$prior_cov_eta)
+          inverts[["inv_V0"]] <- spd_inv(varargs$prior_scale_cov)
+          inverts[["inv_C00"]] <- spd_inv(varargs$prior_cov_eta)
           
           
         } else if (variance_prior_type == "decomposed"){
@@ -158,7 +158,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           params$post_scale_offdiag_decomp <- diag(
             1/params$prior_var_offdiag_decomp, D)
           
-          inverts[["inv_C00"]] <- Rfast::spdinv(varargs$prior_cov_eta)
+          inverts[["inv_C00"]] <- spd_inv(varargs$prior_cov_eta)
           
           
         } else {
@@ -220,11 +220,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           #off-diagonal elements initialized with zero means and precisions
           #lambda^2 = 1/c0^2
           params$post_offd_mean_cs_cov <- array(0, c(D, D, T0))
-          lower <- lower.tri(diag(D))
-          params$post_offd_prec_cs_cov <- array(vapply(
-            laplace_lambda2(params), FUN = function(l2) {
-              return(l2*lower)
-            }, FUN.VALUE = numeric(D*D)), c(D, D, T0))
+          params$post_offd_prec_cs_cov <- laplace_init_prec_cpp(D,
+                                                                laplace_lambda2(params))
           #relative tolerance of the inner updates for fixed allocations
           params$laplace_tol <- if (is.null(varargs$laplace_tol)) 1e-6 else
             varargs$laplace_tol
@@ -263,8 +260,15 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   }
   if (covariance_type == "full" && !fixed_variance &&
       cluster_specific_covariance && variance_prior_type == "IW") {
-    inverts[["logdet_V0"]] <- c(determinant(as.matrix(params$prior_scale_cs_cov),
-                                            logarithm = TRUE)$modulus)
+    V0 <- as.matrix(params$prior_scale_cs_cov)
+    inverts[["logdet_V0"]] <- if (all(diag(V0) > 0) &&
+                                  is_diagonal_cpp(matrix(as.double(V0), D, D))) {
+      #a diagonal matrix: the sum of the logs of its diagonal, as from its LU
+      #factors in determinant()
+      s <- 0
+      for (v in diag(V0)) s <- s + log(v)
+      s
+    } else c(determinant(V0, logarithm = TRUE)$modulus)
   }
   if (covariance_type == "full" && !fixed_variance &&
       !cluster_specific_covariance) {
@@ -391,7 +395,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           nu1 <- params$post_df_cs_cov
           V1 <- params$post_scale_cs_cov
           
-          V1_inv <- array(apply(V1, 3, function(x){spdinv(x)}), dim = dim(V1))
+          V1_inv <- iw_inverse_all(X, params)
           #expectation of inverse of data covariance matrix
           inv_C0 <- sweep_3D(V1_inv, nu1, c(D, D, T0))
           
@@ -401,12 +405,23 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
         } else if (variance_prior_type == "off-diagonal normal"){
           #expectation of the cluster precision matrices
           inv_C0 <- array(0, c(D, D, T0))
+          #from the factors saved with the kernel quantities of the last
+          #update for the clusters with few samples, if they are still those
+          #of params
+          st <- kernel_cache(params, "off-diagonal normal", X)
           for (i in 1:T0){
-            inv_C0[,,i] <- chol_ng_moments(params$post_scale_offd_cs_cov[,,i],
-                                           params$post_shape_d_cs_cov[i,],
-                                           params$post_rate_d_cs_cov[i,],
-                                           mu0 = params$prior_mean_offd_cs_cov,
-                                           c0 = params$prior_var_offd_cs_cov)$E_Lambda
+            lr <- if (is.null(st$lowrank)) NULL else st$lowrank[[i]]
+            inv_C0[,,i] <- if (!is.null(lr)) {
+              chol_ng_lowrank_lambda_cpp(lr$Z, lr$g, lr$w,
+                                         params$prior_var_offd_cs_cov,
+                                         vmx_threads(), vmx_blas())
+            } else {
+              chol_ng_moments(params$post_scale_offd_cs_cov[,,i],
+                              params$post_shape_d_cs_cov[i,],
+                              params$post_rate_d_cs_cov[i,],
+                              mu0 = params$prior_mean_offd_cs_cov,
+                              c0 = params$prior_var_offd_cs_cov)$E_Lambda
+            }
           }
 
           post_distribution[["Mean"]] = L1
@@ -414,13 +429,12 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
 
         } else if (variance_prior_type == "sparse"){
           #expectation of the cluster precision matrices
-          inv_C0 <- array(0, c(D, D, T0))
-          for (i in 1:T0){
-            inv_C0[,,i] <- laplace_moments(params$post_offd_mean_cs_cov[,,i],
-                                           params$post_offd_prec_cs_cov[,,i],
-                                           params$post_shape_d_cs_cov[i,],
-                                           params$post_rate_d_cs_cov[i,])$E_Lambda
-          }
+          #as laplace_moments()$E_Lambda for each cluster, in C++
+          inv_C0 <- laplace_precision_all_cpp(params$post_offd_mean_cs_cov,
+                                              params$post_offd_prec_cs_cov,
+                                              chol_ng_expand(params$post_shape_d_cs_cov, T0, D),
+                                              params$post_rate_d_cs_cov,
+                                              vmx_threads(), vmx_blas())
 
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0

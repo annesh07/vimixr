@@ -303,6 +303,11 @@ elbo_cs_IW <- function(X, inverts, params){
 #'
 #' @param X the data matrix
 #' @param params a list of required arguments
+#' @param P `NULL`, or the allocation probability matrix from which the scale
+#' matrices were formed in the update: with a diagonal prior scale, the
+#' quantities of the clusters with few samples (fewer than a third of the
+#' dimension) are then computed exactly from the small matrix of the
+#' Woodbury identity instead of the Cholesky factor of the scale matrix
 #'
 #' @return a list with `model`, the quadratic forms `quad` (N x T0) of the
 #' samples around the cluster means under the expected precisions, and by
@@ -312,36 +317,52 @@ elbo_cs_IW <- function(X, inverts, params){
 #'
 #' @keywords internal
 #' @noRd
-iw_cs_kernel_stats <- function(X, params){
+iw_cs_kernel_stats <- function(X, params, P = NULL){
   D <- params$D
   T0 <- params$T0
   Mu0 <- c(params$prior_mean_eta)
-  V0 <- params$prior_scale_cs_cov
+  V0 <- matrix(as.double(params$prior_scale_cs_cov), D, D)
+  V0_diag <- is_diagonal_cpp(V0)
   nu1 <- c(params$post_df_cs_cov)
-  V1 <- params$post_scale_cs_cov
-  L1 <- params$post_mean_eta
-  quad <- matrix(0, nrow(X), T0)
-  E_log_C0 <- logdet_V1 <- mLm <- mLmu <- muLmu <- trV0L <- numeric(T0)
+  #E[C0^{-1}] = nu1 V1^{-1}, from the Cholesky factor V1 = R'R (in C++)
+  cs <- iw_stats_cpp(X, if (is.null(P)) matrix(0, 0, 0) else P,
+                     params$post_mean_eta, Mu0, params$scaling_cov_eta,
+                     params$post_scale_cs_cov, V0, V0_diag, as.double(nu1),
+                     vmx_threads(), vmx_blas())
+  E_log_C0 <- numeric(T0)
   for (i in 1:T0){
-    sp <- spd_inverse(V1[,,i])
-    inv_C0 <- nu1[i]*sp$inv
-    Gi <- tryCatch(lower_factor(inv_C0), error = function(e) NULL)
-    quad[, i] <- if (is.null(Gi)) {
-      quad_dense(X, L1[i,], inv_C0)
-    } else {
-      quad_forms(X, L1[i, , drop = FALSE], Gi)
-    }
-    logdet_V1[i] <- sp$logdet
     E_log_C0[i] <- sum(digamma(0.5*(nu1[i] + 1 - c(1:D)))) + D*log(2) -
-      sp$logdet
-    Lm <- c(inv_C0 %*% L1[i,])
-    mLm[i] <- sum(L1[i,]*Lm)
-    mLmu[i] <- sum(Mu0*Lm)
-    muLmu[i] <- sum(Mu0*(inv_C0 %*% Mu0))
-    trV0L[i] <- sum(V0*inv_C0)
+      cs$logdet_V1[i]
   }
   return(list("model" = "IW cluster-specific",
-              "quad" = quad, "E_log_C0" = E_log_C0,
-              "logdet_V1" = logdet_V1, "mLm" = mLm, "mLmu" = mLmu,
-              "muLmu" = muLmu, "trV0L" = trV0L))
+              "quad" = cs$quad, "E_log_C0" = E_log_C0,
+              "logdet_V1" = cs$logdet_V1, "mLm" = cs$mLm, "mLmu" = cs$mLmu,
+              "muLmu" = cs$muLmu, "trV0L" = cs$trV0L, "lowrank" = cs$W))
+}
+
+
+#' Inverses of the scale matrices of the cluster-specific Inverse-Wishart
+#' model
+#'
+#' From the small matrices of the Woodbury identity saved with the kernel
+#' quantities of the last update when they are still those of `params` (see
+#' [iw_cs_kernel_stats()]), from the Cholesky factors otherwise.
+#'
+#' @param X the data matrix
+#' @param params a list of required arguments
+#'
+#' @return the D x D x T0 array of the inverses of `params$post_scale_cs_cov`
+#'
+#' @keywords internal
+#' @noRd
+iw_inverse_all <- function(X, params){
+  V1 <- params$post_scale_cs_cov
+  if (length(dim(V1)) != 3) {
+    return(spd_inverse_all(V1))
+  }
+  st <- kernel_cache(params, "IW cluster-specific", X)
+  W <- if (is.null(st$lowrank)) list() else st$lowrank
+  D <- params$D
+  V0 <- matrix(as.double(params$prior_scale_cs_cov), D, D)
+  return(iw_inverse_all_cpp(V1, W, diag(V0) + 1e-6, vmx_threads(), vmx_blas()))
 }

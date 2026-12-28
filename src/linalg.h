@@ -12,13 +12,25 @@
 #define FCONE
 #endif
 
-// Y (m x n, leading dimension ldy) <- Y tril(A), with A (n x n) lower
-// triangular, unit diagonal if `unit`
+// Y (m x n, leading dimension ldy) <- Y tri(A), with A (n x n) lower (or
+// upper) triangular, unit diagonal if `unit`
+inline void blas_trmm_right(double* Y, int m, int n, const double* A,
+                            int lda, int ldy, bool upper, bool unit) {
+  const double one = 1.0;
+  F77_CALL(dtrmm)("R", upper ? "U" : "L", "N", unit ? "U" : "N", &m, &n, &one,
+                  A, &lda, Y, &ldy FCONE FCONE FCONE FCONE);
+}
+
 inline void blas_trmm_right_lower(double* Y, int m, int n, const double* A,
                                   int lda, int ldy, bool unit) {
-  const double one = 1.0;
-  F77_CALL(dtrmm)("R", "L", "N", unit ? "U" : "N", &m, &n, &one, A, &lda, Y,
-                  &ldy FCONE FCONE FCONE FCONE);
+  blas_trmm_right(Y, m, n, A, lda, ldy, false, unit);
+}
+
+// inverse of an upper triangular matrix A (n x n) in place; returns info
+inline int lapack_trtri_upper(double* A, int n) {
+  int info = 0;
+  F77_CALL(dtrtri)("U", "N", &n, A, &n, &info FCONE FCONE);
+  return info;
 }
 
 // lower triangle of S (n x n) <- beta S + Z' Z, with Z (k x n)
@@ -36,10 +48,42 @@ inline void blas_gemm(double* C, int m, int n, int k, const double* A, int lda,
                   &zero, C, &m FCONE FCONE);
 }
 
+// C (m x n, leading dimension ldc) <- op(A) B, with op(A) m x k
+inline void blas_gemm_ld(double* C, int ldc, int m, int n, int k,
+                         const double* A, int lda, bool transA,
+                         const double* B, int ldb) {
+  const double one = 1.0, zero = 0.0;
+  F77_CALL(dgemm)(transA ? "T" : "N", "N", &m, &n, &k, &one, A, &lda, B, &ldb,
+                  &zero, C, &ldc FCONE FCONE);
+}
+
+// C (m x n, leading dimension ldc) <- A B', with A (m x k) and B (n x k)
+inline void blas_gemm_nt(double* C, int ldc, int m, int n, int k,
+                         const double* A, int lda, const double* B, int ldb) {
+  const double one = 1.0, zero = 0.0;
+  F77_CALL(dgemm)("N", "T", &m, &n, &k, &one, A, &lda, B, &ldb, &zero, C, &ldc
+                  FCONE FCONE);
+}
+
+// inverse of A (n x n) from its upper Cholesky factor, in place (upper
+// triangle); returns info
+inline int lapack_potri_upper(double* A, int n) {
+  int info = 0;
+  F77_CALL(dpotri)("U", &n, A, &n, &info FCONE);
+  return info;
+}
+
 // Cholesky factorization (lower) of A (n x n) in place; returns info
 inline int lapack_potrf_lower(double* A, int n) {
   int info = 0;
   F77_CALL(dpotrf)("L", &n, A, &n, &info FCONE);
+  return info;
+}
+
+// Cholesky factorization (upper, A = R'R) of A (n x n) in place; returns info
+inline int lapack_potrf_upper(double* A, int n) {
+  int info = 0;
+  F77_CALL(dpotrf)("U", &n, A, &n, &info FCONE);
   return info;
 }
 

@@ -28,7 +28,10 @@ struct VarianceProblem {
   // offsets of the clusters in the compact vectors of off-diagonal elements
   size_t n_off_k;
 
-  // state: h (compact, n_off_k per cluster, columns d then rows j > d) and B1
+  // state: h (compact, n_off_k per cluster, columns d then rows j > d) and
+  // B1. The divisions and square roots of a column are done on arrays
+  // (vectorized, with the same correctly rounded results); the sums are
+  // accumulated in the same order as element by element.
   void step(const std::vector<double>& h, const std::vector<double>& B1,
             std::vector<double>& h_out, std::vector<double>& B1_out) const {
 #ifdef _OPENMP
@@ -37,19 +40,22 @@ struct VarianceProblem {
     for (int k = 0; k < T0; k++) {
       FlushDenormals ftz;
       const double* Uk = U + (size_t) k * D * D;
+      Eigen::ArrayXd s1(D), u2(D), e(D);
+      for (int j = 0; j < D; j++) s1[j] = S1[k + j * T0];
       size_t pos = (size_t) k * n_off_k;
       for (int d = 0; d < D; d++) {
+        const int p = D - 1 - d;
         const double ep = a1[k + d * T0] / B1[k + d * T0];
+        Eigen::Map<const Eigen::ArrayXd> u(Uk + (d + 1) + (size_t) d * D, p);
+        Eigen::Map<const Eigen::ArrayXd> hv(h.data() + pos, p);
+        Eigen::Map<Eigen::ArrayXd> ho(h_out.data() + pos, p);
+        u2.head(p) = u * u;
+        e.head(p) = (lam[k] / (ep * u2.head(p) + 1.0 / hv)).sqrt();
+        ho = s1.segment(d + 1, p) + e.head(p);
         double cs = 0.0;
-        for (int j = d + 1; j < D; j++, pos++) {
-          const double u = Uk[j + (size_t) d * D];
-          const double u2 = u * u;
-          const double el2 = ep * u2 + 1.0 / h[pos];
-          const double e = std::sqrt(lam[k] / el2);
-          h_out[pos] = S1[k + j * T0] + e;
-          cs += e * u2;
-        }
+        for (int i = 0; i < p; i++) cs += e[i] * u2[i];
         B1_out[k + d * T0] = b0[k + d * T0] + 0.5 * (Q1[k + d * T0] + cs);
+        pos += p;
       }
     }
   }
@@ -65,16 +71,20 @@ struct VarianceProblem {
       const double* Uk = U + (size_t) k * D * D;
       size_t pos = (size_t) k * n_off_k;
       std::vector<double> v(D, 0.0);
+      Eigen::ArrayXd ih(D), sq(D);
       double s = 0.0;
       for (int d = 0; d < D; d++) {
+        const int p = D - 1 - d;
         const double ep = a1[k + d * T0] / B1[k + d * T0];
-        for (int j = d + 1; j < D; j++, pos++) {
-          const double u = Uk[j + (size_t) d * D];
-          const double hv = h[pos];
-          const double el2 = ep * u * u + 1.0 / hv;
-          s += -std::sqrt(lam[k] * el2) - 0.5 * std::log(hv);
-          v[j] += 1.0 / hv;
+        Eigen::Map<const Eigen::ArrayXd> u(Uk + (d + 1) + (size_t) d * D, p);
+        Eigen::Map<const Eigen::ArrayXd> hv(h.data() + pos, p);
+        ih.head(p) = 1.0 / hv;
+        sq.head(p) = (lam[k] * ((ep * u) * u + ih.head(p))).sqrt();
+        for (int i = 0; i < p; i++) {
+          s += -sq[i] - 0.5 * std::log(hv[i]);
+          v[d + 1 + i] += ih[i];
         }
+        pos += p;
       }
       for (int d = 0; d < D; d++) {
         const int kd = k + d * T0;
@@ -91,7 +101,150 @@ struct VarianceProblem {
   }
 };
 
+// The variance steps with SQUAREM extrapolation, in place on the lower
+// triangles of H (D x D x T0) and on B1 (T0 x D); returns the number of
+// steps. Four compact state vectors: the current state, the two steps from
+// it, and the extrapolated state (the logs and differences of the
+// extrapolation are kept in the vectors that are not needed any more).
+int variance_loop(const VarianceProblem& pr, double* H, double* B1,
+                  const double tol, const int max_cycles) {
+  const int D = pr.D;
+  const int T0 = pr.T0;
+  const size_t n_off = pr.n_off_k * T0;
+  const size_t nb = (size_t) T0 * D;
+  std::vector<double> hA(n_off), hB(n_off);
+  std::vector<double> bA(nb), bB(B1, B1 + nb);
+  // the lower triangles of H, compacted
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(pr.threads)
+#endif
+  for (int k = 0; k < T0; k++) {
+    size_t pos = (size_t) k * pr.n_off_k;
+    const double* Hk = H + (size_t) k * D * D;
+    for (int d = 0; d < D; d++) {
+      for (int j = d + 1; j < D; j++, pos++) hB[pos] = Hk[j + (size_t) d * D];
+    }
+  }
+  int n_steps = 0;
+  pr.step(hB, bB, hA, bA);
+  n_steps++;
+  double el0 = pr.elbo(hA, bA);
+  std::vector<double> hC(n_off), hX(n_off), bC(nb), bX(nb);
+  for (int cycle = 0; cycle < max_cycles; cycle++) {
+    const double el_start = el0;
+    // q1 in B, q2 in C
+    pr.step(hA, bA, hB, bB);
+    pr.step(hB, bB, hC, bC);
+    n_steps += 2;
+    // r = log q1 - log cur, v = log q2 - 2 log q1 + log cur; then log cur
+    // in A, r in X and v in B
+    double rr = 0.0, vv = 0.0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(+:rr,vv) schedule(static) num_threads(pr.threads)
+#endif
+    for (long long i = 0; i < (long long) n_off; i++) {
+      const double t0 = std::log(hA[i]);
+      const double t1 = std::log(hB[i]);
+      const double t2 = std::log(hC[i]);
+      const double r = t1 - t0;
+      const double v = t2 - 2.0 * t1 + t0;
+      rr += r * r;
+      vv += v * v;
+      hA[i] = t0;
+      hX[i] = r;
+      hB[i] = v;
+    }
+    for (size_t i = 0; i < nb; i++) {
+      const double t0 = std::log(bA[i]);
+      const double t1 = std::log(bB[i]);
+      const double t2 = std::log(bC[i]);
+      const double r = t1 - t0;
+      const double v = t2 - 2.0 * t1 + t0;
+      rr += r * r;
+      vv += v * v;
+      bA[i] = t0;
+      bX[i] = r;
+      bB[i] = v;
+    }
+    const double alpha = std::max(-std::sqrt(rr / vv), -100.0);
+    bool accepted = false;
+    if (std::isfinite(alpha) && alpha < -1) {
+      // extrapolated state in X, then one step from it into A
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(pr.threads)
+#endif
+      for (long long i = 0; i < (long long) n_off; i++) {
+        hX[i] = std::exp(hA[i] - 2.0 * alpha * hX[i] + alpha * alpha * hB[i]);
+      }
+      for (size_t i = 0; i < nb; i++) {
+        bX[i] = std::exp(bA[i] - 2.0 * alpha * bX[i] + alpha * alpha * bB[i]);
+      }
+      pr.step(hX, bX, hA, bA);
+      n_steps++;
+      const double el_ext = pr.elbo(hA, bA);
+      if (std::isfinite(el_ext) && el_ext >= el0 - 1e-10 * std::abs(el0)) {
+        el0 = el_ext;
+        accepted = true;
+      }
+    }
+    if (!accepted) {
+      hA.swap(hC);
+      bA.swap(bC);
+      el0 = pr.elbo(hA, bA);
+    }
+    if (el0 - el_start <= tol * std::abs(el0)) {
+      break;
+    }
+  }
+  // back to the lower triangles of H
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static) num_threads(pr.threads)
+#endif
+  for (int k = 0; k < T0; k++) {
+    size_t pos = (size_t) k * pr.n_off_k;
+    double* Hk = H + (size_t) k * D * D;
+    for (int d = 0; d < D; d++) {
+      for (int j = d + 1; j < D; j++, pos++) Hk[j + (size_t) d * D] = hA[pos];
+    }
+  }
+  std::copy(bA.begin(), bA.end(), B1);
+  return n_steps;
+}
+
+VarianceProblem make_problem(int D, int T0, const double* U, const double* a1,
+                             const double* b0, const double* a0,
+                             const double* Q1, const double* S1,
+                             const double* lam, const double* RP,
+                             double elbo_const, int threads) {
+  VarianceProblem pr;
+  pr.D = D;
+  pr.T0 = T0;
+  pr.U = U;
+  pr.a1 = a1;
+  pr.b0 = b0;
+  pr.a0 = a0;
+  pr.Q1 = Q1;
+  pr.S1 = S1;
+  pr.lam = lam;
+  pr.RP = RP;
+  pr.elbo_const = elbo_const;
+  pr.threads = threads;
+  pr.n_off_k = (size_t) D * (D - 1) / 2;
+  return pr;
+}
+
 }  // namespace
+
+int laplace_variance_inplace(int D, int T0, const double* U, double* H,
+                             double* B1, const double* a1, const double* b0,
+                             const double* a0, const double* Q1,
+                             const double* S1, const double* lam,
+                             const double* RP, double elbo_const, double tol,
+                             int max_cycles, int threads) {
+  VarianceProblem pr = make_problem(D, T0, U, a1, b0, a0, Q1, S1, lam, RP,
+                                    elbo_const, threads);
+  return variance_loop(pr, H, B1, tol, max_cycles);
+}
 
 //' Variance steps of the Laplace Cholesky model with SQUAREM extrapolation
 //'
@@ -120,122 +273,24 @@ List laplace_variance_loop_cpp(const NumericVector& U, const NumericVector& H,
   FlushDenormals ftz_master;
   const int T0 = B1.nrow();
   const int D = B1.ncol();
-  VarianceProblem pr;
-  pr.D = D;
-  pr.T0 = T0;
-  pr.U = U.begin();
-  pr.a1 = a1.begin();
-  pr.b0 = b0.begin();
-  pr.a0 = a0.begin();
-  pr.Q1 = Q1.begin();
-  pr.S1 = S1.begin();
-  pr.lam = lam.begin();
-  pr.RP = RP.begin();
-  pr.elbo_const = elbo_const;
-  pr.threads = threads;
-  pr.n_off_k = (size_t) D * (D - 1) / 2;
-  const size_t n_off = pr.n_off_k * T0;
-  const size_t nb = (size_t) T0 * D;
-
-  // compact the lower triangles of H
-  std::vector<double> h0(n_off), b10(B1.begin(), B1.end());
-  for (int k = 0; k < T0; k++) {
-    size_t pos = (size_t) k * pr.n_off_k;
-    const double* Hk = H.begin() + (size_t) k * D * D;
-    for (int d = 0; d < D; d++) {
-      for (int j = d + 1; j < D; j++, pos++) h0[pos] = Hk[j + (size_t) d * D];
-    }
-  }
-
-  int n_steps = 0;
-  std::vector<double> cur_h(n_off), cur_b(nb);
-  pr.step(h0, b10, cur_h, cur_b);
-  n_steps++;
-  std::vector<double>().swap(h0);
-  double el0 = pr.elbo(cur_h, cur_b);
-  std::vector<double> q1_h(n_off), q1_b(nb), q2_h(n_off), q2_b(nb);
-  std::vector<double> ex_h(n_off), ex_b(nb), ext_h(n_off), ext_b(nb);
-  for (int cycle = 0; cycle < max_cycles; cycle++) {
-    const double el_start = el0;
-    pr.step(cur_h, cur_b, q1_h, q1_b);
-    pr.step(q1_h, q1_b, q2_h, q2_b);
-    n_steps += 2;
-    // r = log q1 - log cur, v = log q2 - 2 log q1 + log cur
-    double rr = 0.0, vv = 0.0;
-#ifdef _OPENMP
-#pragma omp parallel for reduction(+:rr,vv) schedule(static) num_threads(threads)
-#endif
-    for (long long i = 0; i < (long long) n_off; i++) {
-      const double t0 = std::log(cur_h[i]);
-      const double t1 = std::log(q1_h[i]);
-      const double t2 = std::log(q2_h[i]);
-      const double r = t1 - t0;
-      const double v = t2 - 2.0 * t1 + t0;
-      rr += r * r;
-      vv += v * v;
-    }
-    for (size_t i = 0; i < nb; i++) {
-      const double t0 = std::log(cur_b[i]);
-      const double t1 = std::log(q1_b[i]);
-      const double t2 = std::log(q2_b[i]);
-      const double r = t1 - t0;
-      const double v = t2 - 2.0 * t1 + t0;
-      rr += r * r;
-      vv += v * v;
-    }
-    const double alpha = std::max(-std::sqrt(rr / vv), -100.0);
-    bool accepted = false;
-    if (std::isfinite(alpha) && alpha < -1) {
-      // extrapolated state, then one step from it
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static) num_threads(threads)
-#endif
-      for (long long i = 0; i < (long long) n_off; i++) {
-        const double t0 = std::log(cur_h[i]);
-        const double t1 = std::log(q1_h[i]);
-        const double t2 = std::log(q2_h[i]);
-        ex_h[i] = std::exp(t0 - 2.0 * alpha * (t1 - t0) +
-                           alpha * alpha * (t2 - 2.0 * t1 + t0));
-      }
-      for (size_t i = 0; i < nb; i++) {
-        const double t0 = std::log(cur_b[i]);
-        const double t1 = std::log(q1_b[i]);
-        const double t2 = std::log(q2_b[i]);
-        ex_b[i] = std::exp(t0 - 2.0 * alpha * (t1 - t0) +
-                           alpha * alpha * (t2 - 2.0 * t1 + t0));
-      }
-      pr.step(ex_h, ex_b, ext_h, ext_b);
-      n_steps++;
-      const double el_ext = pr.elbo(ext_h, ext_b);
-      if (std::isfinite(el_ext) && el_ext >= el0 - 1e-10 * std::abs(el0)) {
-        cur_h.swap(ext_h);
-        cur_b.swap(ext_b);
-        el0 = el_ext;
-        accepted = true;
-      }
-    }
-    if (!accepted) {
-      cur_h.swap(q2_h);
-      cur_b.swap(q2_b);
-      el0 = pr.elbo(cur_h, cur_b);
-    }
-    if (el0 - el_start <= tol * std::abs(el0)) {
-      break;
-    }
-  }
-
-  // back to D x D x T0, zero on and above the diagonal
+  // zero on and above the diagonal, as before
   NumericVector Hout(H.size(), 0.0);
   Hout.attr("dim") = H.attr("dim");
   for (int k = 0; k < T0; k++) {
-    size_t pos = (size_t) k * pr.n_off_k;
-    double* Hk = Hout.begin() + (size_t) k * D * D;
+    const double* Hk = H.begin() + (size_t) k * D * D;
+    double* Ok = Hout.begin() + (size_t) k * D * D;
     for (int d = 0; d < D; d++) {
-      for (int j = d + 1; j < D; j++, pos++) Hk[j + (size_t) d * D] = cur_h[pos];
+      for (int j = d + 1; j < D; j++) Ok[j + (size_t) d * D] = Hk[j + (size_t) d * D];
     }
   }
-  NumericMatrix Bout(T0, D);
-  std::copy(cur_b.begin(), cur_b.end(), Bout.begin());
+  NumericMatrix Bout = clone(B1);
+  const int n_steps = laplace_variance_inplace(D, T0, U.begin(), Hout.begin(),
+                                               Bout.begin(), a1.begin(),
+                                               b0.begin(), a0.begin(),
+                                               Q1.begin(), S1.begin(),
+                                               lam.begin(), RP.begin(),
+                                               elbo_const, tol, max_cycles,
+                                               threads);
   return List::create(Named("H") = Hout, Named("B1") = Bout,
-                      Named("steps") = n_steps, Named("elbo") = el0);
+                      Named("steps") = n_steps);
 }
