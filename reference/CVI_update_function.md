@@ -41,8 +41,7 @@ CVI_update_function(
   covariance when cluster_specific_covariance is `TRUE`. Can be either
   `"IW"` or `"decomposed"` if `cluster_specific_covariance` is `FALSE`,
   and can be either `"IW"`, `"sparse"` or `"off-diagonal normal"`
-  otherwise (`"sparse_diagonal"`, the diagonal Sparse DPMM, is used
-  internally to start the sparse model).
+  otherwise.
 
 - X:
 

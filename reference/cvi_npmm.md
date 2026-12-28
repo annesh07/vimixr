@@ -162,15 +162,6 @@ cvi_npmm(
 
 - `ELBO_viz`: A line `[ggplot2]` plot to visualize the ELBO optimisation
 
-- `Model_selection`: for the sparse model with `warm_start`, the start
-  (`"initialisation"` or `"diagonal optimum"`) and final ELBO of each
-  fit
-
-- `Empirical_Bayes_estimates`: values of the heuristic
-  [`eBa0()`](https://annesh07.github.io/vimixr/reference/eBa0.md) for
-  each initialisation, when the Gamma priors of the sparse model are not
-  given
-
 ## Details
 
 The following models are supported in `vimixr`, listing their required
@@ -275,48 +266,23 @@ input arguments in `...` when calling `cvi_npmm()`:
 
   - *Sparse prior* (`"sparse"`) Cluster precision matrices \\L_k
     L_k^T\\, with \\L_k\\ lower triangular, independent Gamma priors on
-    the squared diagonal elements and Laplace priors with rate
-    \\\lambda\\ on the off-diagonal elements of \\L_k\\, so that small
-    dependencies are shrunk towards 0, and a Gamma prior on
-    \\\lambda^2\\. The precisions are positive definite. We need the
-    following additional arguments:
+    the squared diagonal elements and Laplace priors \\Lap(0, c_0)\\ on
+    the off-diagonal elements of \\L_k\\. We need the following
+    additional arguments:
 
     - `prior_shape_d_cs_cov`: a non-negative vector as shape parameters
       for cluster-specific Gamma priors of the squared diagonal
       elements:
     - `prior_rate_d_cs_cov`: a non-negative matrix as rate parameter for
       cluster-specific Gamma prior of the squared diagonal elements:
+    - `prior_var_offd_cs_cov`: a positive scalar \\c_0\\, the scale of
+      the Laplace priors of the off-diagonal elements:
     - `post_shape_d_cs_cov`: initial value for posterior update of the
       diagonal shape parameters:
     - `post_rate_d_cs_cov`: initial value for posterior update of the
       diagonal rate parameters:
     - `scaling_cov_eta`: a non-negative scaling factor for covariance
       matrix of the DP mean parameters:
-
-    If `prior_shape_d_cs_cov` or `prior_rate_d_cs_cov` is `NULL`, both
-    are set to the heuristic value of
-    [`eBa0()`](https://annesh07.github.io/vimixr/reference/eBa0.md) for
-    each initialisation. Optional arguments:
-
-    - `prior_shape_lambda2`, `prior_rate_lambda2`: shape and rate of the
-      Gamma prior on \\\lambda^2\\. Default is 1 and `1/(4 D)`, i.e. a
-      prior mean of \\4D\\:
-    - `laplace_lambda`: `"shared"` (default) for one \\\lambda\\ for all
-      clusters, `"cluster"` for one per cluster:
-    - `warm_start`: if `TRUE` (default), the model with diagonal
-      precisions is fitted first, with sequential updates, and the
-      sparse model is started from its optimum; this needs
-      `prior_shape_d_cs_cov` to be the same for all variables of a
-      cluster. With `"both"`, the sparse model is also started from the
-      initialisations and the fit with the largest ELBO is returned.
-      With `FALSE`, it is started from the initialisations:
-    - `laplace_tol`: relative tolerance on the ELBO of the updates for
-      fixed allocations. Default is 1e-6:
-
-    For fixed allocations, the off-diagonal variances and \\\lambda^2\\
-    are updated to convergence, with SQUAREM extrapolation. Sequential
-    updates hold the regressions of the Cholesky factors and the
-    variances of their Laplace mixtures fixed during a sweep.
 
   - *Cholesky prior* (`"off-diagonal normal"`) Cluster precision
     matrices \\L_k L_k^T\\, with \\L_k\\ lower triangular, independent

@@ -194,18 +194,19 @@ summary(res)
            covariance_type="full",fixed_variance=FALSE,
            cluster_specific_covariance = TRUE,
            variance_prior_type = "sparse",
-           prior_shape_d_cs_cov = matrix(1, nrow = 1, ncol = 20),
+           prior_shape_d_cs_cov = matrix(1, 20, ncol(X)),
            prior_rate_d_cs_cov = matrix(1, 20, ncol(X)),
+           prior_var_offd_cs_cov = 1/sqrt(2),
            post_shape_d_cs_cov = matrix(0.001, 1, 20),
            post_rate_d_cs_cov = matrix(0.001, 20, ncol(X)),
-           scaling_cov_eta = 1)
+           post_var_offd_cs_cov = matrix(0.001, 20, 3),
+           scaling_cov_eta = nrow(X))
   summary(res)
-#>                 Length Class           Mode     
-#> posterior       7      -none-          list     
-#> optimisation    5      -none-          list     
-#> Model_selection 3      data.frame      list     
-#> ELBO_viz        1      ggplot2::ggplot object   
-#> Seed_used       1      -none-          character
+#>              Length Class           Mode     
+#> posterior    6      -none-          list     
+#> optimisation 5      -none-          list     
+#> ELBO_viz     1      ggplot2::ggplot object   
+#> Seed_used    1      -none-          character
   plot(res)
 ```
 

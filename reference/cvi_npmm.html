@@ -190,10 +190,6 @@ Gamma prior and is updated</p></dd>
 <li><p><code>Iterations</code>: Number of iterations required for convergence</p></li>
 <li><p><code>PCA_viz</code>: A PCA <code>[ggplot2]</code> plot to visualize the clustering of data based on cluster labels</p></li>
 <li><p><code>ELBO_viz</code>: A line <code>[ggplot2]</code> plot to visualize the ELBO optimisation</p></li>
-<li><p><code>Model_selection</code>: for the sparse model with <code>warm_start</code>, the start
-(<code>"initialisation"</code> or <code>"diagonal optimum"</code>) and final ELBO of each fit</p></li>
-<li><p><code>Empirical_Bayes_estimates</code>: values of the heuristic <code><a href="eBa0.html">eBa0()</a></code> for each
-initialisation, when the Gamma priors of the sparse model are not given</p></li>
 </ul></div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -354,11 +350,9 @@ covariance matrix of the DP mean parameters</dt>
 </dl></li>
 <li><p><em>Sparse prior</em> (<code>"sparse"</code>) Cluster precision matrices
 \(L_k L_k^T\), with \(L_k\) lower triangular, independent Gamma
-priors on the squared diagonal elements and Laplace priors with rate
-\(\lambda\) on the off-diagonal elements of \(L_k\), so that small
-dependencies are shrunk towards 0, and a Gamma prior on \(\lambda^2\).
-The precisions are positive definite. We need the following additional
-arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
+priors on the squared diagonal elements and Laplace priors
+\(Lap(0, c_0)\) on the off-diagonal elements of \(L_k\). We need
+the following additional arguments:</p><dl><dt><code>prior_shape_d_cs_cov</code>: a non-negative vector as shape
 parameters for cluster-specific Gamma priors of the squared
 diagonal elements</dt>
 <dd></dd>
@@ -366,6 +360,10 @@ diagonal elements</dt>
 <dt><code>prior_rate_d_cs_cov</code>: a non-negative matrix as rate
 parameter for cluster-specific Gamma prior of the squared
 diagonal elements</dt>
+<dd></dd>
+
+<dt><code>prior_var_offd_cs_cov</code>: a positive scalar \(c_0\), the
+scale of the Laplace priors of the off-diagonal elements</dt>
 <dd></dd>
 
 <dt><code>post_shape_d_cs_cov</code>: initial value for posterior update of
@@ -381,37 +379,7 @@ covariance matrix of the DP mean parameters</dt>
 <dd></dd>
 
 
-</dl><p>If <code>prior_shape_d_cs_cov</code> or <code>prior_rate_d_cs_cov</code> is
-<code>NULL</code>, both are set to the heuristic value of <code><a href="eBa0.html">eBa0()</a></code> for each
-initialisation. Optional arguments:</p><dl><dt><code>prior_shape_lambda2</code>, <code>prior_rate_lambda2</code>: shape
-and rate of the Gamma prior on \(\lambda^2\). Default is 1
-and <code>1/(4 D)</code>, i.e. a prior mean of \(4D\)</dt>
-<dd></dd>
-
-<dt><code>laplace_lambda</code>: <code>"shared"</code> (default) for one
-\(\lambda\) for all clusters, <code>"cluster"</code> for one per
-cluster</dt>
-<dd></dd>
-
-<dt><code>warm_start</code>: if <code>TRUE</code> (default), the model with
-diagonal precisions is fitted first, with sequential updates,
-and the sparse model is started from its optimum; this needs
-<code>prior_shape_d_cs_cov</code> to be the same for all variables of
-a cluster. With <code>"both"</code>, the sparse model is also started
-from the initialisations and the fit with the largest ELBO is
-returned. With <code>FALSE</code>, it is started from the
-initialisations</dt>
-<dd></dd>
-
-<dt><code>laplace_tol</code>: relative tolerance on the ELBO of the
-updates for fixed allocations. Default is 1e-6</dt>
-<dd></dd>
-
-
-</dl><p>For fixed allocations, the off-diagonal variances and \(\lambda^2\)
-are updated to convergence, with SQUAREM extrapolation. Sequential
-updates hold the regressions of the Cholesky factors and the variances
-of their Laplace mixtures fixed during a sweep.</p></li>
+</dl></li>
 <li><p><em>Cholesky prior</em> (<code>"off-diagonal normal"</code>) Cluster
 precision matrices \(L_k L_k^T\), with \(L_k\) lower triangular,
 independent Gamma priors on the squared diagonal elements and, given

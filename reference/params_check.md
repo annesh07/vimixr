@@ -37,8 +37,7 @@ params_check(
 
   prior distribution for the covariance matrix; can be "IW" or
   "decomposed" when cluster_specific_covariance = FALSE, or can be "IW",
-  "sparse" or "off-diagonal normal" otherwise ("sparse_diagonal", the
-  diagonal Sparse DPMM, is used internally to start the sparse model)
+  "sparse" or "off-diagonal normal" otherwise
 
 ## Value
 
