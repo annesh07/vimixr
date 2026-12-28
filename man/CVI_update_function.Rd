@@ -8,7 +8,7 @@ CVI_update_function(
   fixed_variance = FALSE,
   covariance_type = "diagonal",
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace"),
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
   X,
   inverts,
   params
@@ -28,8 +28,9 @@ estimated clusters or is cluster specific. Default is \code{TRUE} which means it
 \item{variance_prior_type}{character string specifying the type of prior distribution
 for the covariance when cluster_specific_covariance is \code{TRUE}.
 Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
-and can be either \code{"IW"}, \code{"sparse"},
-\code{"off-diagonal normal"} or \code{"laplace"} otherwise.}
+and can be either \code{"IW"}, \code{"sparse"} or
+\code{"off-diagonal normal"} otherwise (\code{"sparse_diagonal"}, the
+diagonal Sparse DPMM, is used internally to start the sparse model).}
 
 \item{X}{the data matrix}
 

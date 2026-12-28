@@ -111,30 +111,6 @@ sparse_cov_op <- function(X, P, inv_C0, L1) {
     .Call(`_vimixr_sparse_cov_op`, X, P, inv_C0, L1)
 }
 
-#' Off-diagonal statistics of the Sparse DPMM kernel
-#'
-#' For each cluster k and each pair i > j, computes
-#' v = 1/c0 + |sum_n P(n, k) (x_ni - m_ki) (x_nj - m_kj)
-#'             + k0 n_k / (k0 + n_k) (m_ki - Mu0_i) (m_kj - Mu0_j)|,
-#' where n_k and m_k are the weight and the weighted mean of cluster k, and
-#' returns the sum of v, the sum of 1/v and minus the sum of log(v), as
-#' lower_tri_stats(). Samples whose weights are too small to change any v
-#' beyond its rounding error are skipped.
-#'
-#' @param X data matrix (N x D)
-#' @param P allocation probability matrix (N x T0)
-#' @param Mu0 prior mean (length D)
-#' @param k0 scaling of the prior covariance of the means
-#' @param c0 prior variance of the off-diagonal precisions
-#'
-#' @return a T0 x 3 matrix
-#'
-#' @keywords internal
-#' @noRd
-sparse_offdiag_stats <- function(X, P, Mu0, k0, c0) {
-    .Call(`_vimixr_sparse_offdiag_stats`, X, P, Mu0, k0, c0)
-}
-
 #' One sequential sweep of the allocation update for the Sparse DPMM
 #'
 #' Each sample is removed from the cluster statistics and from the collapsed

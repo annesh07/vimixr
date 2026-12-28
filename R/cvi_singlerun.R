@@ -25,10 +25,9 @@
 #' @param variance_prior_type For unknown and full covariance matrix, choice of
 #' matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 #' ('decomposed'). For unknown, full and cluster-specific covariance matrix,
-#' choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-#' and Laplace distributed ('sparse'), Cholesky factor with element-wise
-#' Gamma and Normal priors ('off-diagonal normal') or Cholesky factor with
-#' element-wise Gamma and Laplace priors ('laplace')
+#' choice of matrix prior is either Inverse-Wishart ('IW'), Cholesky factor
+#' with element-wise Gamma and Laplace priors ('sparse') or Cholesky factor
+#' with element-wise Gamma and Normal priors ('off-diagonal normal')
 #' @param maxit Maximum number of iterations for variational updates
 #' @param varargs List of case specific parameters
 #' @param update allocation update, either `"parallel"` or `"sequential"`
@@ -179,13 +178,12 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                        variance_prior_type)
           
           
-        } else if (variance_prior_type == "sparse"){
+        } else if (variance_prior_type == "sparse_diagonal"){
+          #diagonal Sparse DPMM, used internally to start the sparse model
           params$prior_shape_d_cs_cov <- config$prior_shape_d_cs_cov
           params$prior_rate_d_cs_cov <- config$prior_rate_d_cs_cov
-          params$prior_var_offd_cs_cov <- varargs$prior_var_offd_cs_cov
           params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
           params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
-          params$post_var_offd_cs_cov <- varargs$post_var_offd_cs_cov
           params$scaling_cov_eta <- varargs$scaling_cov_eta
           
           params_check(params, fixed_variance, covariance_type,
@@ -215,9 +213,11 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
             diag(1/params$prior_var_offd_cs_cov, D), c(D, D, T0))
 
 
-        } else if (variance_prior_type == "laplace"){
-          params$prior_shape_d_cs_cov <- varargs$prior_shape_d_cs_cov
-          params$prior_rate_d_cs_cov <- varargs$prior_rate_d_cs_cov
+        } else if (variance_prior_type == "sparse"){
+          #precisions L L' with Gamma priors on the squared diagonal and
+          #Laplace priors on the off-diagonal elements of L
+          params$prior_shape_d_cs_cov <- config$prior_shape_d_cs_cov
+          params$prior_rate_d_cs_cov <- config$prior_rate_d_cs_cov
           params$post_shape_d_cs_cov <- varargs$post_shape_d_cs_cov
           params$post_rate_d_cs_cov <- varargs$post_rate_d_cs_cov
           params$scaling_cov_eta <- varargs$scaling_cov_eta
@@ -228,9 +228,13 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
             params$post_shape_d_cs_cov, T0, D)
           params$post_rate_d_cs_cov <- chol_ng_expand(
             params$post_rate_d_cs_cov, T0, D)
-          params$prior_shape_lambda2 <- varargs$prior_shape_lambda2
-          params$prior_rate_lambda2 <- varargs$prior_rate_lambda2
-          params$laplace_lambda <- varargs$laplace_lambda
+          #Gamma prior of lambda^2, the squared rate of the Laplace priors
+          params$prior_shape_lambda2 <- if (is.null(varargs$prior_shape_lambda2))
+            1 else varargs$prior_shape_lambda2
+          params$prior_rate_lambda2 <- if (is.null(varargs$prior_rate_lambda2))
+            1/(4*D) else varargs$prior_rate_lambda2
+          params$laplace_lambda <- if (is.null(varargs$laplace_lambda))
+            "shared" else varargs$laplace_lambda
           n_lambda <- if (params$laplace_lambda == "shared") 1 else T0
           params$post_shape_lambda2 <- rep(params$prior_shape_lambda2, n_lambda)
           params$post_rate_lambda2 <- rep(params$prior_rate_lambda2, n_lambda)
@@ -266,7 +270,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   
   for (m in 1:maxit){
     
-    if (update == "sequential" && variance_prior_type == "laplace") {
+    if (update == "sequential" && variance_prior_type == "sparse") {
       updated_params <- laplace_sequential_update(X, params)
     } else if (update == "sequential") {
       updated_params <- sparse_sequential_update(X, params)
@@ -386,7 +390,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
           
-        } else if (variance_prior_type == "sparse"){
+        } else if (variance_prior_type == "sparse_diagonal"){
           a1 <- params$post_shape_d_cs_cov
           B1 <- params$post_rate_d_cs_cov
           
@@ -415,7 +419,7 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
           post_distribution[["Mean"]] = L1
           post_distribution[["Precision_cs"]] = inv_C0
 
-        } else if (variance_prior_type == "laplace"){
+        } else if (variance_prior_type == "sparse"){
           #expectation of the cluster precision matrices
           inv_C0 <- array(0, c(D, D, T0))
           for (i in 1:T0){

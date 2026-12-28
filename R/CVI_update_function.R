@@ -10,8 +10,9 @@
 #' @param variance_prior_type character string specifying the type of prior distribution
 #' for the covariance when cluster_specific_covariance is \code{TRUE}.
 #' Can be either \code{"IW"} or \code{"decomposed"} if \code{cluster_specific_covariance} is \code{FALSE},
-#' and can be either \code{"IW"}, \code{"sparse"},
-#' \code{"off-diagonal normal"} or \code{"laplace"} otherwise.
+#' and can be either \code{"IW"}, \code{"sparse"} or
+#' \code{"off-diagonal normal"} otherwise (\code{"sparse_diagonal"}, the
+#' diagonal Sparse DPMM, is used internally to start the sparse model).
 #' @param X the data matrix
 #' @param inverts a list of inverses
 #' @param params a list of required arguments
@@ -27,8 +28,7 @@ CVI_update_function <- function(fixed_variance = FALSE,
                                 cluster_specific_covariance = TRUE,
                                 variance_prior_type = c("IW", "decomposed",
                                                         "sparse",
-                                                        "off-diagonal normal",
-                                                        "laplace"),
+                                                        "off-diagonal normal"),
                                 X, inverts, params){
   N <- params$N
   D <- params$D
@@ -400,20 +400,13 @@ CVI_update_function <- function(fixed_variance = FALSE,
           params$P <- P
           out <- params
 
-        } else if (variance_prior_type == "sparse"){
-
-          a0 <- params$prior_shape_d_cs_cov
-          b0 <- params$prior_rate_d_cs_cov
-          c0 <- params$prior_var_offd_cs_cov
-          a1 <- params$post_shape_d_cs_cov
-          B1 <- params$post_rate_d_cs_cov
-          C1 <- params$post_var_offd_cs_cov
+        } else if (variance_prior_type == "sparse_diagonal"){
+          #diagonal Sparse DPMM, used internally to start the sparse model
           k0 <- params$scaling_cov_eta
 
           kernel <- sparse_kernel_update(X, P, params)
           a1 <- kernel$a1
           B1 <- kernel$B1
-          C1 <- kernel$C1
           L1 <- kernel$L1
           RP <- Rfast::colsums(P)
           #expectation of inverse of C0, data covariance matrix
@@ -444,11 +437,9 @@ CVI_update_function <- function(fixed_variance = FALSE,
           L1 <- L1[ord,]
           a1 <- a1[1,ord, drop = FALSE]
           B1 <- B1[ord,]
-          C1 <- C1[ord,]
-          
+
           params$post_shape_d_cs_cov <- a1
           params$post_rate_d_cs_cov <- B1
-          params$post_var_offd_cs_cov <- C1
           params$post_mean_eta <- L1
           params$log_prob_matrix <- Plog
           params$P <- P
@@ -497,8 +488,9 @@ CVI_update_function <- function(fixed_variance = FALSE,
           params$P <- P
           out <- params
 
-        } else if (variance_prior_type == "laplace"){
-
+        } else if (variance_prior_type == "sparse"){
+          #precisions L L' with Gamma priors on the squared diagonal and
+          #Laplace priors on the off-diagonal elements of L
           params <- laplace_inner_update(X, P, params, tol = params$laplace_tol)
 
           #log probability matrix update

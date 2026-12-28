@@ -22,7 +22,7 @@ cvi_npmm(
   covariance_type = "full",
   fixed_variance = FALSE,
   cluster_specific_covariance = TRUE,
-  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal", "laplace"),
+  variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
   update = NULL,
   fixed_alpha = FALSE,
   ...
@@ -78,16 +78,15 @@ allocation or it is same over all cluster choices. Default is TRUE}
 \item{variance_prior_type}{For unknown and full covariance matrix, choice of
 matrix prior is either Inverse-Wishart ('IW') or Cholesky-decomposed
 ('decomposed'). For unknown, full and cluster-specific covariance matrix,
-choice of matrix prior is either Inverse-Wishart ('IW'), element-wise Gamma
-and Laplace distributed ('sparse'), Cholesky factor with element-wise
-Gamma and Normal priors ('off-diagonal normal') or Cholesky factor with
-element-wise Gamma and Laplace priors ('laplace')}
+choice of matrix prior is either Inverse-Wishart ('IW'), Cholesky factor
+with element-wise Gamma and Laplace priors ('sparse') or Cholesky factor
+with element-wise Gamma and Normal priors ('off-diagonal normal')}
 
 \item{update}{allocation update: \code{"sequential"} updates the samples one at
 a time from leave-one-out statistics, \code{"parallel"} updates all samples from
 the same statistics. Default is \code{NULL}, i.e. \code{"sequential"} for the sparse
-and laplace cluster-specific covariances and \code{"parallel"} otherwise (the
-only one implemented for the other models)}
+cluster-specific covariance and \code{"parallel"} otherwise (the only one
+implemented for the other models)}
 
 \item{fixed_alpha}{if \code{TRUE}, the DP concentration parameter alpha is fixed
 at \code{prior_shape_alpha/prior_rate_alpha}; \code{post_shape_alpha} and
@@ -107,11 +106,10 @@ Gamma prior and is updated}
 \item \code{Iterations}: Number of iterations required for convergence
 \item \code{PCA_viz}: A PCA \verb{[ggplot2]} plot to visualize the clustering of data based on cluster labels
 \item \code{ELBO_viz}: A line \verb{[ggplot2]} plot to visualize the ELBO optimisation
-\item \code{Model_selection}: for the Laplace model with \code{laplace_warm_start}, the
-start (\code{"initialisation"} or \code{"diagonal optimum"}) and final ELBO of each
-fit
+\item \code{Model_selection}: for the sparse model with \code{warm_start}, the start
+(\code{"initialisation"} or \code{"diagonal optimum"}) and final ELBO of each fit
 \item \code{Empirical_Bayes_estimates}: values of the heuristic \code{\link[=eBa0]{eBa0()}} for each
-initialisation, when the Gamma priors of the Sparse DPMM are not given
+initialisation, when the Gamma priors of the sparse model are not given
 }
 }
 \description{
@@ -216,26 +214,50 @@ the scale matrix parameters}{}
 \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 covariance matrix of the DP mean parameters}{}
 }
-\item \emph{Element-wise Gamma and Laplace prior} We need the following
-additional arguments: \describe{
+\item \emph{Sparse prior} (\code{"sparse"}) Cluster precision matrices
+\eqn{L_k L_k^T}, with \eqn{L_k} lower triangular, independent Gamma
+priors on the squared diagonal elements and Laplace priors with rate
+\eqn{\lambda} on the off-diagonal elements of \eqn{L_k}, so that small
+dependencies are shrunk towards 0, and a Gamma prior on \eqn{\lambda^2}.
+The precisions are positive definite. We need the following additional
+arguments: \describe{
 \item{\code{prior_shape_d_cs_cov}: a non-negative vector as shape
-parameters for cluster-specific Gamma priors of the diagonal
-elements}{}
+parameters for cluster-specific Gamma priors of the squared
+diagonal elements}{}
 \item{\code{prior_rate_d_cs_cov}: a non-negative matrix as rate
-parameter for cluster-specific Gamma prior of the diagonal
-elements}{}
-\item{\code{prior_var_offd_cs_cov}: a non-negative vector as variance
-parameter for cluster-specific Laplace priors of the off-diagonal
-elements}{}
+parameter for cluster-specific Gamma prior of the squared
+diagonal elements}{}
 \item{\code{post_shape_d_cs_cov}: initial value for posterior update of
 the diagonal shape parameters}{}
 \item{\code{post_rate_d_cs_cov}: initial value for posterior update of
 the diagonal rate parameters}{}
-\item{\code{post_var_offd_cs_cov}: initial value for sum, squared sum and log sum of
-the off-diagonal variance parameters for computation purpose, strictly positive}{}
 \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 covariance matrix of the DP mean parameters}{}
 }
+If \code{prior_shape_d_cs_cov} or \code{prior_rate_d_cs_cov} is
+\code{NULL}, both are set to the heuristic value of \code{\link[=eBa0]{eBa0()}} for each
+initialisation. Optional arguments: \describe{
+\item{\code{prior_shape_lambda2}, \code{prior_rate_lambda2}: shape
+and rate of the Gamma prior on \eqn{\lambda^2}. Default is 1
+and \code{1/(4 D)}, i.e. a prior mean of \eqn{4D}}{}
+\item{\code{laplace_lambda}: \code{"shared"} (default) for one
+\eqn{\lambda} for all clusters, \code{"cluster"} for one per
+cluster}{}
+\item{\code{warm_start}: if \code{TRUE} (default), the model with
+diagonal precisions is fitted first, with sequential updates,
+and the sparse model is started from its optimum; this needs
+\code{prior_shape_d_cs_cov} to be the same for all variables of
+a cluster. With \code{"both"}, the sparse model is also started
+from the initialisations and the fit with the largest ELBO is
+returned. With \code{FALSE}, it is started from the
+initialisations}{}
+\item{\code{laplace_tol}: relative tolerance on the ELBO of the
+updates for fixed allocations. Default is 1e-6}{}
+}
+For fixed allocations, the off-diagonal variances and \eqn{\lambda^2}
+are updated to convergence, with SQUAREM extrapolation. Sequential
+updates hold the regressions of the Cholesky factors and the variances
+of their Laplace mixtures fixed during a sweep.
 \item \emph{Cholesky prior} (\code{"off-diagonal normal"}) Cluster
 precision matrices \eqn{L_k L_k^T}, with \eqn{L_k} lower triangular,
 independent Gamma priors on the squared diagonal elements and, given
@@ -261,33 +283,6 @@ the diagonal rate parameters}{}
 \item{\code{scaling_cov_eta}: a non-negative scaling factor for
 covariance matrix of the DP mean parameters}{}
 }
-\item \emph{Laplace Cholesky prior} (\code{"laplace"}) Cluster
-precision matrices \eqn{L_k L_k^T}, with \eqn{L_k} lower triangular,
-independent Gamma priors on the squared diagonal elements and
-Laplace priors with rate \eqn{\lambda} on the off-diagonal elements of
-\eqn{L_k}, and a Gamma prior on \eqn{\lambda^2}. Same arguments as the
-Cholesky prior without \code{prior_var_offd_cs_cov}, and optionally:
-\describe{
-\item{\code{prior_shape_lambda2}, \code{prior_rate_lambda2}: shape
-and rate of the Gamma prior on \eqn{\lambda^2}. Default is 1
-and \code{1/(4 D)}, i.e. a prior mean of \eqn{4D}}{}
-\item{\code{laplace_lambda}: \code{"shared"} (default) for one
-\eqn{\lambda} for all clusters, \code{"cluster"} for one per
-cluster}{}
-\item{\code{laplace_warm_start}: if \code{TRUE} (default), the Sparse
-DPMM is fitted first, with sequential updates, and the Laplace
-model is started from its optimum; \code{prior_shape_d_cs_cov}
-must then be the same for all variables of a cluster. With
-\code{"both"}, the Laplace model is also started from the
-initialisations and the fit with the largest ELBO is returned.
-With \code{FALSE}, it is started from the initialisations}{}
-\item{\code{laplace_tol}: relative tolerance on the ELBO of the
-updates for fixed allocations. Default is 1e-6}{}
-}
-For fixed allocations, the off-diagonal variances and \eqn{\lambda^2}
-are updated to convergence, with SQUAREM extrapolation. Sequential
-updates hold the regressions of the Cholesky factors and the variances
-of their Laplace mixtures fixed during a sweep.
 }
 }
 }

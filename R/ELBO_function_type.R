@@ -325,10 +325,8 @@ elbo_cs_sparse <- function(X, inverts, params){
   L1 <- params$post_mean_eta
   a0 <- params$prior_shape_d_cs_cov
   b0 <- params$prior_rate_d_cs_cov
-  c0 <- params$prior_var_offd_cs_cov
   a1 <- params$post_shape_d_cs_cov
   B1 <- params$post_rate_d_cs_cov
-  C1 <- params$post_var_offd_cs_cov
   k0 <- params$scaling_cov_eta
   
   #expectation of inverse of C0, data covariance matrix
@@ -357,9 +355,7 @@ elbo_cs_sparse <- function(X, inverts, params){
                      (a00 - 1)*(digamma(a10) - log(B10)) - 
                      b00*a10/B10)
   }
-  #C1D <- matrix(C1[!diag(D)], ncol=T0)
-  #C1D_inv <- 1/C1
-  e21 <- sum(e210) - T0*0.5*D*(D - 1)*log(2*c0) - sum(C1[,2])/c0
+  e21 <- sum(e210)
   e2 <- e20 + e21 
 
   #the data X
@@ -372,7 +368,7 @@ elbo_cs_sparse <- function(X, inverts, params){
   e410 <- 0.5 * (D * digamma(a10) - B10)   
   e420 <- a10*B10 - D*lgamma(a10) + (a10 - 1)*(D*digamma(a10) - B10) - D*a10   
   e4 <- -0.5*D*T0*(log(2*pi) + 1) + 0.5*D*sum(log(k0 + RP)) +
-    sum(e410) + sum(e420) - T0*0.5*D*(D - 1)*(1 + log(2)) - sum(C1[,3])
+    sum(e410) + sum(e420)
 
   return(c("e_mean_cov"=e2, "e_data"=e3, "me_var"=-e4))
 }

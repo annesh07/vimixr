@@ -118,21 +118,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// sparse_offdiag_stats
-NumericMatrix sparse_offdiag_stats(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const double k0, const double c0);
-RcppExport SEXP _vimixr_sparse_offdiag_stats(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP k0SEXP, SEXP c0SEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< const NumericMatrix& >::type X(XSEXP);
-    Rcpp::traits::input_parameter< const NumericMatrix& >::type P(PSEXP);
-    Rcpp::traits::input_parameter< const NumericVector& >::type Mu0(Mu0SEXP);
-    Rcpp::traits::input_parameter< const double >::type k0(k0SEXP);
-    Rcpp::traits::input_parameter< const double >::type c0(c0SEXP);
-    rcpp_result_gen = Rcpp::wrap(sparse_offdiag_stats(X, P, Mu0, k0, c0));
-    return rcpp_result_gen;
-END_RCPP
-}
 // sparse_sequential_sweep_cpp
 NumericMatrix sparse_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericVector& a0, const NumericMatrix& b0, const double k0, const double ea, const double va, const IntegerVector& order);
 RcppExport SEXP _vimixr_sparse_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP k0SEXP, SEXP eaSEXP, SEXP vaSEXP, SEXP orderSEXP) {
@@ -207,7 +192,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"_vimixr_mat_mult_t", (DL_FUNC) &_vimixr_mat_mult_t, 3},
     {"_vimixr_quadratic_form_diag", (DL_FUNC) &_vimixr_quadratic_form_diag, 2},
     {"_vimixr_sparse_cov_op", (DL_FUNC) &_vimixr_sparse_cov_op, 4},
-    {"_vimixr_sparse_offdiag_stats", (DL_FUNC) &_vimixr_sparse_offdiag_stats, 5},
     {"_vimixr_sparse_sequential_sweep_cpp", (DL_FUNC) &_vimixr_sparse_sequential_sweep_cpp, 9},
     {"_vimixr_stick_breaking_rows", (DL_FUNC) &_vimixr_stick_breaking_rows, 8},
     {"_vimixr_sweep_3D", (DL_FUNC) &_vimixr_sweep_3D, 4},

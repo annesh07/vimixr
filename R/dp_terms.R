@@ -118,7 +118,15 @@ elbo_dp_terms <- function(params){
     lgamma(ea + ccp) + 0.5 * trigamma(ea + ccp) * (va + v_ccp) -
     lgamma(1 + ea + cp + ccp) -
     0.5*trigamma(1 + ea + cp + ccp) * (va + c(0, v_ccp[-T0]))
-  e_alloc <- T0 * am$log + sum(e_indiv_alloc)
+  #as in update_alpha(): the sticks after the last occupied one (l0)
+  #contribute 0, and the last one has no log(alpha)
+  l0 <- max(which(RP >= 1))
+  v_ge <- c(0, v_ccp[-T0]) #variance of the counts of clusters k and above
+  e_last <- lgamma(1 + cp[l0]) + 0.5*trigamma(1 + cp[l0])*v_cp[l0] +
+    lgamma(1 + ea + ccp[l0]) + 0.5*trigamma(1 + ea + ccp[l0])*(va + v_ccp[l0]) -
+    lgamma(1 + ea + cp[l0] + ccp[l0]) -
+    0.5*trigamma(1 + ea + cp[l0] + ccp[l0])*(va + v_ge[l0])
+  e_alloc <- (l0 - 1)*am$log + sum(e_indiv_alloc[seq_len(l0 - 1)]) + e_last
   
   #Variational expectation of alpha & latent allocations
   e_alpha_post <- W1 * log(W2) - lgamma(W1) + (W1 - 1)*(-log(W2) + digamma(W1)) - W1

@@ -1,3 +1,12 @@
+# adjusted Rand index of two partitions (no dependency on mclust)
+adjusted_rand_index <- function(a, b) {
+  tab <- table(a, b)
+  c2 <- function(x) sum(x*(x - 1)/2)
+  expected <- c2(rowSums(tab))*c2(colSums(tab))/c2(length(a))
+  return((c2(tab) - expected)/
+           ((c2(rowSums(tab)) + c2(colSums(tab)))/2 - expected))
+}
+
 sim_laplace <- function(seed, D = 4, T0 = 4) {
   set.seed(seed)
   Q <- diag(D)
@@ -26,7 +35,7 @@ sim_laplace <- function(seed, D = 4, T0 = 4) {
 }
 
 laplace_elbo <- function(X, params) {
-  return(sum(ELBO_function(FALSE, "full", TRUE, "laplace", X, list(), params)))
+  return(sum(ELBO_function(FALSE, "full", TRUE, "sparse", X, list(), params)))
 }
 
 test_that("the column solver gives the exact regressions, directly and by the Woodbury identity", {
@@ -160,23 +169,14 @@ test_that("with a very large lambda, the model is the diagonal model", {
   sp <- params
   sp$prior_shape_d_cs_cov <- matrix(3, 1, T0)
   sp$prior_rate_d_cs_cov <- matrix(1.5, T0, D)
-  # off-diagonal Laplace factors of the sparse model
-  sp$prior_var_offd_cs_cov <- 1000
-  sp$post_var_offd_cs_cov <- matrix(0.001, T0, 3)
   ref <- vimixr:::sparse_kernel_update(X, params$P, sp)
   expect_equal(params$post_rate_d_cs_cov, ref$B1, tolerance = 1e-5)
   expect_equal(params$post_mean_eta, ref$L1, tolerance = 1e-10)
   sp$post_shape_d_cs_cov <- ref$a1
   sp$post_rate_d_cs_cov <- ref$B1
   sp$post_mean_eta <- ref$L1
-  sp$post_var_offd_cs_cov <- ref$C1
-  # the ELBO of the sparse model without its off-diagonal Laplace factors
-  C1 <- ref$C1
-  c0 <- sp$prior_var_offd_cs_cov
-  offd <- -T0*0.5*D*(D - 1)*log(2*c0) - sum(C1[, 2])/c0 +
-    T0*0.5*D*(D - 1)*(1 + log(2)) + sum(C1[, 3])
-  el_sparse <- sum(ELBO_function(FALSE, "full", TRUE, "sparse", X, list(), sp)) -
-    offd
+  el_sparse <- sum(ELBO_function(FALSE, "full", TRUE, "sparse_diagonal", X,
+                                 list(), sp))
   gap <- T0*D*(D - 1)/2*(0.5*log(pi/2) - 0.5)
   expect_equal(laplace_elbo(X, params) - gap, el_sparse, tolerance = 1e-4)
 })
@@ -195,13 +195,13 @@ test_that("cvi_npmm fits the Laplace Cholesky model", {
       prior_mean_eta = matrix(colMeans(X), 1, D),
       post_mean_eta = matrix(0.001, 6, D), n_inits = 3, Seed = 1:3,
       maxit = 200, covariance_type = "full", fixed_variance = FALSE,
-      cluster_specific_covariance = TRUE, variance_prior_type = "laplace",
+      cluster_specific_covariance = TRUE, variance_prior_type = "sparse",
       prior_shape_d_cs_cov = 3, prior_rate_d_cs_cov = 1.5,
       post_shape_d_cs_cov = 1, post_rate_d_cs_cov = 1,
       scaling_cov_eta = 0.1, laplace_lambda = lambda,
-      laplace_warm_start = "both"))
+      warm_start = "both"))
     z <- apply(res$posterior$`log Probability matrix`, 1, which.max)
-    expect_gt(mclust::adjustedRandIndex(z, rep(1:2, c(150, 100))), 0.85)
+    expect_gt(adjusted_rand_index(z, rep(1:2, c(150, 100))), 0.85)
     k <- as.integer(names(which.max(table(z[1:150]))))
     Lk <- res$posterior$Precision_cs[,,k]
     expect_gt(min(eigen(Lk, symmetric = TRUE, only.values = TRUE)$values), 0)
@@ -311,7 +311,7 @@ test_that("the Laplace model starts from the diagonal optimum by default", {
     prior_mean_eta = matrix(colMeans(X), 1, D), post_mean_eta = matrix(0.001, 5, D),
     n_inits = 2, Seed = 1:2, maxit = 100, covariance_type = "full",
     fixed_variance = FALSE, cluster_specific_covariance = TRUE,
-    variance_prior_type = "laplace", prior_shape_d_cs_cov = 3,
+    variance_prior_type = "sparse", prior_shape_d_cs_cov = 3,
     prior_rate_d_cs_cov = 1.5, post_shape_d_cs_cov = 1, post_rate_d_cs_cov = 1,
     scaling_cov_eta = 0.1)
   res <- suppressMessages(do.call(cvi_npmm, args))
@@ -322,30 +322,72 @@ test_that("the Laplace model starts from the diagonal optimum by default", {
     post_mean_eta = matrix(0.001, 5, D),
     log_prob_matrix = generate_log_prob(nrow(X), 5, res$index), maxit = 100,
     covariance_type = "full", fixed_variance = FALSE,
-    cluster_specific_covariance = TRUE, variance_prior_type = "sparse",
+    cluster_specific_covariance = TRUE, variance_prior_type = "sparse_diagonal",
     prior_shape_d_cs_cov = matrix(3, 1, 5), prior_rate_d_cs_cov = matrix(1.5, 5, D),
     post_shape_d_cs_cov = matrix(1, 1, 5), post_rate_d_cs_cov = matrix(1, 5, D),
-    prior_var_offd_cs_cov = 1000, post_var_offd_cs_cov = matrix(0.001, 5, 3),
     scaling_cov_eta = 0.1, update = "sequential"))
   args_warm <- args
   args_warm$n_inits <- 1
   args_warm$Seed <- NULL
   args_warm$log_prob_matrix <- diag_fit$posterior$`log Probability matrix`
-  args_warm$laplace_warm_start <- FALSE
+  args_warm$warm_start <- FALSE
   manual <- suppressMessages(do.call(cvi_npmm, args_warm))
   expect_equal(sum(utils::tail(res$optimisation$ELBO, 1)[[1]]),
                sum(utils::tail(manual$optimisation$ELBO, 1)[[1]]))
-  args$laplace_warm_start <- "both"
+  args$warm_start <- "both"
   both <- suppressMessages(do.call(cvi_npmm, args))
   expect_equal(both$Model_selection$start,
                rep(c("diagonal optimum", "initialisation"), each = 2))
   expect_equal(sum(utils::tail(both$optimisation$ELBO, 1)[[1]]),
                max(both$Model_selection$ELBO))
-  args$laplace_warm_start <- FALSE
+  args$warm_start <- FALSE
   expect_null(suppressMessages(do.call(cvi_npmm, args))$Model_selection)
-  args$laplace_warm_start <- TRUE
+  args$warm_start <- TRUE
   args$prior_shape_d_cs_cov <- matrix(rep(c(2, 3, 3, 3), each = 5), 5, D)
-  expect_error(suppressMessages(do.call(cvi_npmm, args)), "same for all variables")
+  expect_message(cold <- do.call(cvi_npmm, args), "differs between the variables")
+  expect_null(cold$Model_selection)
+})
+
+test_that("the arguments of the old off-diagonal Laplace factors are not used", {
+  set.seed(3)
+  D <- 2
+  X <- rbind(matrix(stats::rnorm(40*D), 40), matrix(stats::rnorm(40*D), 40) + 3)
+  args <- list(X, variational_params = 4, prior_shape_alpha = 1,
+    prior_rate_alpha = 1, post_shape_alpha = 1, post_rate_alpha = 1,
+    prior_mean_eta = matrix(colMeans(X), 1, D), post_mean_eta = matrix(0.001, 4, D),
+    log_prob_matrix = generate_log_prob(nrow(X), 4, 1), maxit = 20,
+    covariance_type = "full", fixed_variance = FALSE,
+    cluster_specific_covariance = TRUE, variance_prior_type = "sparse",
+    prior_shape_d_cs_cov = 2, prior_rate_d_cs_cov = 1, post_shape_d_cs_cov = 1,
+    post_rate_d_cs_cov = 1, scaling_cov_eta = 1)
+  ref <- suppressMessages(do.call(cvi_npmm, args))
+  args$prior_var_offd_cs_cov <- 1000
+  args$post_var_offd_cs_cov <- matrix(0.001, 4, 3)
+  expect_message(old <- do.call(cvi_npmm, args), "are not used by the sparse model")
+  set.seed(3)
+  expect_true(is.finite(sum(utils::tail(old$optimisation$ELBO, 1)[[1]])))
+  expect_equal(dim(ref$posterior$Precision_cs), c(D, D, 4))
+})
+
+test_that("the ELBO of the sparse model does not collapse when one cluster is left", {
+  set.seed(1)
+  X <- rbind(matrix(stats::rnorm(100, m = 0, sd = 0.25), ncol = 2),
+             matrix(stats::rnorm(100, m = 3, sd = 1.5), ncol = 2))
+  res <- suppressMessages(cvi_npmm(X, variational_params = 20,
+    prior_shape_alpha = 0.001, prior_rate_alpha = 0.001,
+    post_shape_alpha = 0.001, post_rate_alpha = 0.001,
+    prior_mean_eta = matrix(0, 1, 2), post_mean_eta = matrix(0.001, 20, 2),
+    log_prob_matrix = matrix(stats::runif(2000, -1, -0.001), 100, 20),
+    maxit = 1000, covariance_type = "full", fixed_variance = FALSE,
+    cluster_specific_covariance = TRUE, variance_prior_type = "sparse",
+    prior_shape_d_cs_cov = matrix(100, 1, 20),
+    prior_rate_d_cs_cov = matrix(100, 20, 2),
+    post_shape_d_cs_cov = matrix(0.001, 1, 20),
+    post_rate_d_cs_cov = matrix(0.001, 20, 2), scaling_cov_eta = nrow(X)))
+  elbo <- vapply(res$optimisation$ELBO[-1], FUN = sum, FUN.VALUE = numeric(1))
+  # with the vignette's priors the fit ends with one cluster; log(alpha) is
+  # counted as in the update of alpha, so the ELBO does not drop by ~1e4
+  expect_gt(min(diff(elbo)), -0.01*abs(utils::tail(elbo, 1)))
 })
 
 test_that("the Laplace sweep matches the leave-one-out update of one sample", {
@@ -418,9 +460,9 @@ test_that("sequential updates are the default for the Laplace model", {
     prior_mean_eta = matrix(colMeans(X), 1, D), post_mean_eta = matrix(0.001, 6, D),
     n_inits = 2, Seed = 1:2, maxit = 200, covariance_type = "full",
     fixed_variance = FALSE, cluster_specific_covariance = TRUE,
-    variance_prior_type = "laplace", prior_shape_d_cs_cov = 3,
+    variance_prior_type = "sparse", prior_shape_d_cs_cov = 3,
     prior_rate_d_cs_cov = 1.5, post_shape_d_cs_cov = 1, post_rate_d_cs_cov = 1,
-    scaling_cov_eta = 0.1, laplace_warm_start = FALSE)
+    scaling_cov_eta = 0.1, warm_start = FALSE)
   elbo <- function(res) {
     return(sum(utils::tail(res$optimisation$ELBO, 1)[[1]]))
   }
@@ -429,10 +471,10 @@ test_that("sequential updates are the default for the Laplace model", {
   sequential <- suppressMessages(do.call(cvi_npmm, args))
   expect_equal(elbo(default), elbo(sequential))
   z <- apply(sequential$posterior$`log Probability matrix`, 1, which.max)
-  expect_equal(mclust::adjustedRandIndex(z, rep(1:2, c(150, 100))), 1)
+  expect_equal(adjusted_rand_index(z, rep(1:2, c(150, 100))), 1)
   args$update <- "parallel"
   expect_gt(elbo(sequential), elbo(suppressMessages(do.call(cvi_npmm, args))))
   args$variance_prior_type <- "off-diagonal normal"
   args$update <- "sequential"
-  expect_error(suppressMessages(do.call(cvi_npmm, args)), "sparse and laplace")
+  expect_error(suppressMessages(do.call(cvi_npmm, args)), "sparse cluster-specific")
 })

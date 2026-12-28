@@ -4,7 +4,7 @@
 #' @param P allocation probability matrix (N x T0)
 #' @param params a list of required arguments
 #'
-#' @return a list with `a1`, `B1`, `C1` and `L1`
+#' @return a list with `a1`, `B1` and `L1`
 #'
 #' @keywords internal
 #' @noRd
@@ -13,10 +13,8 @@ sparse_kernel_update <- function(X, P, params){
   Mu0 <- params$prior_mean_eta
   a0 <- params$prior_shape_d_cs_cov
   b0 <- params$prior_rate_d_cs_cov
-  c0 <- params$prior_var_offd_cs_cov
   k0 <- params$scaling_cov_eta
   B1 <- params$post_rate_d_cs_cov
-  C1 <- params$post_var_offd_cs_cov
   L1 <- params$post_mean_eta
   
   RP <- Rfast::colsums(P)
@@ -28,8 +26,7 @@ sparse_kernel_update <- function(X, P, params){
     B1[i,] <- b0[i,] + 0.5*B1_constant[,i] + (0.5*k0*Mu0^2) -
       0.5*(k0 + RP[i])*L1[i,]^2
   }
-  C1[] <- sparse_offdiag_stats(X, P, c(Mu0), k0, c0)
-  return(list("a1" = a1, "B1" = B1, "C1" = C1, "L1" = L1))
+  return(list("a1" = a1, "B1" = B1, "L1" = L1))
 }
 
 
@@ -72,7 +69,6 @@ sparse_sequential_update <- function(X, params){
   params$log_prob_matrix <- log(params$P)
   params$post_shape_d_cs_cov <- kernel$a1[1, ord, drop = FALSE]
   params$post_rate_d_cs_cov <- kernel$B1[ord, ]
-  params$post_var_offd_cs_cov <- kernel$C1[ord, ]
   params$post_mean_eta <- kernel$L1[ord, ]
   
   #update for concentration parameter alpha, unless it is fixed
