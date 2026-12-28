@@ -31,6 +31,8 @@
 #' @param maxit Maximum number of iterations for variational updates
 #' @param varargs List of case specific parameters
 #' @param update allocation update, either `"parallel"` or `"sequential"`
+#' @param fixed_alpha if `TRUE`, the DP concentration parameter alpha is fixed
+#' at `prior_shape_alpha/prior_rate_alpha` instead of being updated
 #'
 #' @return a `list` with the following elements:
 #'   - `alpha`: posterior DP concentration parameter
@@ -46,7 +48,8 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
                        prior_mean_eta, post_mean_eta,
                        fixed_variance, covariance_type, 
                        cluster_specific_covariance,
-                       variance_prior_type, maxit, varargs, update = "parallel"){
+                       variance_prior_type, maxit, varargs, update = "parallel",
+                       fixed_alpha = FALSE){
   params <- list()
   inverts <- list()
   
@@ -58,6 +61,12 @@ run_single <- function(config, X, N, D, T0, prior_shape_alpha, prior_rate_alpha,
   params$prior_rate_alpha <- prior_rate_alpha
   params$post_shape_alpha <- post_shape_alpha
   params$post_rate_alpha <- post_rate_alpha
+  params$fixed_alpha <- fixed_alpha
+  if (fixed_alpha) {
+    #alpha = prior_shape_alpha/prior_rate_alpha, reported as such
+    params$post_shape_alpha <- prior_shape_alpha
+    params$post_rate_alpha <- prior_rate_alpha
+  }
   params$post_mean_eta <- post_mean_eta
   
   #log-probability matrix based on input

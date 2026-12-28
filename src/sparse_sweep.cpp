@@ -17,8 +17,8 @@ using namespace Rcpp;
 //' @param a0 prior shape of the diagonal precisions (length T0)
 //' @param b0 prior rate of the diagonal precisions (T0 x D)
 //' @param k0 scaling of the prior covariance of the means
-//' @param W1 posterior shape of the concentration parameter
-//' @param W2 posterior rate of the concentration parameter
+//' @param ea expected value of the concentration parameter alpha
+//' @param va variance of alpha (0 when alpha is fixed)
 //' @param order 0-based order in which the samples are visited
 //'
 //' @return the updated allocation probability matrix
@@ -31,14 +31,12 @@ using namespace Rcpp;
                                            const NumericVector& Mu0,
                                            const NumericVector& a0,
                                            const NumericMatrix& b0,
-                                           const double k0, const double W1,
-                                           const double W2,
+                                           const double k0, const double ea,
+                                           const double va,
                                            const IntegerVector& order) {
    const int N = X.nrow();
    const int D = X.ncol();
    const int T0 = P.ncol();
-   const double ea = W1 / W2;
-   const double va = W1 / (W2 * W2);
    NumericMatrix Pn = clone(P);
    
    // cluster statistics and collapsed stick-breaking counts

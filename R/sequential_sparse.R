@@ -44,12 +44,12 @@ sparse_kernel_update <- function(X, P, params){
 #' @keywords internal
 #' @noRd
 sparse_sequential_sweep <- function(X, params, order){
+  am <- alpha_moments(params)
   P <- sparse_sequential_sweep_cpp(X, params$P, c(params$prior_mean_eta),
                                    c(params$prior_shape_d_cs_cov),
                                    params$prior_rate_d_cs_cov,
                                    params$scaling_cov_eta,
-                                   params$post_shape_alpha,
-                                   params$post_rate_alpha, order - 1L)
+                                   am$mean, am$var, order - 1L)
   P <- pmax(P, 1e-300)
   return(P/Rfast::rowsums(P))
 }
@@ -75,9 +75,12 @@ sparse_sequential_update <- function(X, params){
   params$post_var_offd_cs_cov <- kernel$C1[ord, ]
   params$post_mean_eta <- kernel$L1[ord, ]
   
-  alpha_post <- update_alpha(params$P, nrow(X), params$prior_shape_alpha,
-                             params$prior_rate_alpha)
-  params$post_shape_alpha <- alpha_post[["post_shape_alpha"]]
-  params$post_rate_alpha <- alpha_post[["post_rate_alpha"]]
+  #update for concentration parameter alpha, unless it is fixed
+  if (!isTRUE(params$fixed_alpha)) {
+    alpha_post <- update_alpha(params$P, nrow(X), params$prior_shape_alpha,
+                               params$prior_rate_alpha)
+    params$post_shape_alpha <- alpha_post[["post_shape_alpha"]]
+    params$post_rate_alpha <- alpha_post[["post_rate_alpha"]]
+  }
   return(params)
 }

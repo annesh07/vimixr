@@ -41,7 +41,8 @@ CVI_update_function <- function(fixed_variance = FALSE,
   
   RP <- Rfast::colsums(P)
   #probability matrix update based on latent allocations
-  P2 <- stick_breaking_term(P, W1, W2)
+  am <- alpha_moments(params)
+  P2 <- stick_breaking_term(P, am$mean, am$var)
 
   if(covariance_type == "diagonal") {
 
@@ -502,13 +503,12 @@ CVI_update_function <- function(fixed_variance = FALSE,
   }
   params$P <- P
   
-  #update for concentration parameter alpha
-  alpha_post <- update_alpha(P, N, s1, s2)
-  W1 <- alpha_post[["post_shape_alpha"]]
-  W2 <- alpha_post[["post_rate_alpha"]]
-  
-  params$post_shape_alpha <- W1
-  params$post_rate_alpha <- W2
+  #update for concentration parameter alpha, unless it is fixed
+  if (!isTRUE(params$fixed_alpha)) {
+    alpha_post <- update_alpha(P, N, s1, s2)
+    params$post_shape_alpha <- alpha_post[["post_shape_alpha"]]
+    params$post_rate_alpha <- alpha_post[["post_rate_alpha"]]
+  }
 
   return(params)
 }

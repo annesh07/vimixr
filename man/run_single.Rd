@@ -22,7 +22,8 @@ run_single(
   variance_prior_type,
   maxit,
   varargs,
-  update = "parallel"
+  update = "parallel",
+  fixed_alpha = FALSE
 )
 }
 \arguments{
@@ -74,6 +75,9 @@ Gamma and Normal priors ('off-diagonal normal')}
 \item{varargs}{List of case specific parameters}
 
 \item{update}{allocation update, either \code{"parallel"} or \code{"sequential"}}
+
+\item{fixed_alpha}{if \code{TRUE}, the DP concentration parameter alpha is fixed
+at \code{prior_shape_alpha/prior_rate_alpha} instead of being updated}
 }
 \value{
 a \code{list} with the following elements:

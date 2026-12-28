@@ -113,8 +113,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // sparse_sequential_sweep_cpp
-NumericMatrix sparse_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericVector& a0, const NumericMatrix& b0, const double k0, const double W1, const double W2, const IntegerVector& order);
-RcppExport SEXP _vimixr_sparse_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP k0SEXP, SEXP W1SEXP, SEXP W2SEXP, SEXP orderSEXP) {
+NumericMatrix sparse_sequential_sweep_cpp(const NumericMatrix& X, const NumericMatrix& P, const NumericVector& Mu0, const NumericVector& a0, const NumericMatrix& b0, const double k0, const double ea, const double va, const IntegerVector& order);
+RcppExport SEXP _vimixr_sparse_sequential_sweep_cpp(SEXP XSEXP, SEXP PSEXP, SEXP Mu0SEXP, SEXP a0SEXP, SEXP b0SEXP, SEXP k0SEXP, SEXP eaSEXP, SEXP vaSEXP, SEXP orderSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -124,16 +124,16 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const NumericVector& >::type a0(a0SEXP);
     Rcpp::traits::input_parameter< const NumericMatrix& >::type b0(b0SEXP);
     Rcpp::traits::input_parameter< const double >::type k0(k0SEXP);
-    Rcpp::traits::input_parameter< const double >::type W1(W1SEXP);
-    Rcpp::traits::input_parameter< const double >::type W2(W2SEXP);
+    Rcpp::traits::input_parameter< const double >::type ea(eaSEXP);
+    Rcpp::traits::input_parameter< const double >::type va(vaSEXP);
     Rcpp::traits::input_parameter< const IntegerVector& >::type order(orderSEXP);
-    rcpp_result_gen = Rcpp::wrap(sparse_sequential_sweep_cpp(X, P, Mu0, a0, b0, k0, W1, W2, order));
+    rcpp_result_gen = Rcpp::wrap(sparse_sequential_sweep_cpp(X, P, Mu0, a0, b0, k0, ea, va, order));
     return rcpp_result_gen;
 END_RCPP
 }
 // stick_breaking_rows
-NumericMatrix stick_breaking_rows(const NumericMatrix& P, const NumericVector& eni, const NumericVector& vni, const NumericVector& enj, const NumericVector& vnj, const NumericVector& row_T, const double W1, const double W2);
-RcppExport SEXP _vimixr_stick_breaking_rows(SEXP PSEXP, SEXP eniSEXP, SEXP vniSEXP, SEXP enjSEXP, SEXP vnjSEXP, SEXP row_TSEXP, SEXP W1SEXP, SEXP W2SEXP) {
+NumericMatrix stick_breaking_rows(const NumericMatrix& P, const NumericVector& eni, const NumericVector& vni, const NumericVector& enj, const NumericVector& vnj, const NumericVector& row_T, const double ea, const double va);
+RcppExport SEXP _vimixr_stick_breaking_rows(SEXP PSEXP, SEXP eniSEXP, SEXP vniSEXP, SEXP enjSEXP, SEXP vnjSEXP, SEXP row_TSEXP, SEXP eaSEXP, SEXP vaSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -143,9 +143,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< const NumericVector& >::type enj(enjSEXP);
     Rcpp::traits::input_parameter< const NumericVector& >::type vnj(vnjSEXP);
     Rcpp::traits::input_parameter< const NumericVector& >::type row_T(row_TSEXP);
-    Rcpp::traits::input_parameter< const double >::type W1(W1SEXP);
-    Rcpp::traits::input_parameter< const double >::type W2(W2SEXP);
-    rcpp_result_gen = Rcpp::wrap(stick_breaking_rows(P, eni, vni, enj, vnj, row_T, W1, W2));
+    Rcpp::traits::input_parameter< const double >::type ea(eaSEXP);
+    Rcpp::traits::input_parameter< const double >::type va(vaSEXP);
+    rcpp_result_gen = Rcpp::wrap(stick_breaking_rows(P, eni, vni, enj, vnj, row_T, ea, va));
     return rcpp_result_gen;
 END_RCPP
 }

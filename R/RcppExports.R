@@ -117,16 +117,16 @@ sparse_offdiag_stats <- function(X, P, Mu0, k0, c0) {
 #' @param a0 prior shape of the diagonal precisions (length T0)
 #' @param b0 prior rate of the diagonal precisions (T0 x D)
 #' @param k0 scaling of the prior covariance of the means
-#' @param W1 posterior shape of the concentration parameter
-#' @param W2 posterior rate of the concentration parameter
+#' @param ea expected value of the concentration parameter alpha
+#' @param va variance of alpha (0 when alpha is fixed)
 #' @param order 0-based order in which the samples are visited
 #'
 #' @return the updated allocation probability matrix
 #'
 #' @keywords internal
 #' @noRd
-sparse_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, k0, W1, W2, order) {
-    .Call(`_vimixr_sparse_sequential_sweep_cpp`, X, P, Mu0, a0, b0, k0, W1, W2, order)
+sparse_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, k0, ea, va, order) {
+    .Call(`_vimixr_sparse_sequential_sweep_cpp`, X, P, Mu0, a0, b0, k0, ea, va, order)
 }
 
 #' Collapsed stick-breaking term of the allocation update, by sample
@@ -137,15 +137,15 @@ sparse_sequential_sweep_cpp <- function(X, P, Mu0, a0, b0, k0, W1, W2, order) {
 #' @param P allocation probability matrix (N x T0)
 #' @param eni,vni,enj,vnj stick-breaking statistics over all samples
 #' @param row_T row sums of P
-#' @param W1 posterior shape parameter of the DP concentration alpha
-#' @param W2 posterior rate parameter of the DP concentration alpha
+#' @param ea expected value of the DP concentration alpha
+#' @param va variance of alpha (0 when alpha is fixed)
 #'
 #' @return a N x T0 matrix of log-weights
 #'
 #' @keywords internal
 #' @noRd
-stick_breaking_rows <- function(P, eni, vni, enj, vnj, row_T, W1, W2) {
-    .Call(`_vimixr_stick_breaking_rows`, P, eni, vni, enj, vnj, row_T, W1, W2)
+stick_breaking_rows <- function(P, eni, vni, enj, vnj, row_T, ea, va) {
+    .Call(`_vimixr_stick_breaking_rows`, P, eni, vni, enj, vnj, row_T, ea, va)
 }
 
 #' sweep_3D

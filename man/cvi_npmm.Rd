@@ -24,6 +24,7 @@ cvi_npmm(
   cluster_specific_covariance = TRUE,
   variance_prior_type = c("IW", "decomposed", "sparse", "off-diagonal normal"),
   update = NULL,
+  fixed_alpha = FALSE,
   ...
 )
 }
@@ -86,6 +87,11 @@ a time from leave-one-out statistics, \code{"parallel"} updates all samples from
 the same statistics. Default is \code{NULL}, i.e. \code{"sequential"} for the sparse
 cluster-specific covariance and \code{"parallel"} otherwise (the only one
 implemented for the other models)}
+
+\item{fixed_alpha}{if \code{TRUE}, the DP concentration parameter alpha is fixed
+at \code{prior_shape_alpha/prior_rate_alpha}; \code{post_shape_alpha} and
+\code{post_rate_alpha} are then not used. Default is \code{FALSE}: alpha has a
+Gamma prior and is updated}
 
 \item{...}{additional parameters, further details given below}
 }

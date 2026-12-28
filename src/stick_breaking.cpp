@@ -11,8 +11,8 @@ using namespace Rcpp;
 //' @param P allocation probability matrix (N x T0)
 //' @param eni,vni,enj,vnj stick-breaking statistics over all samples
 //' @param row_T row sums of P
-//' @param W1 posterior shape parameter of the DP concentration alpha
-//' @param W2 posterior rate parameter of the DP concentration alpha
+//' @param ea expected value of the DP concentration alpha
+//' @param va variance of alpha (0 when alpha is fixed)
 //'
 //' @return a N x T0 matrix of log-weights
 //'
@@ -25,7 +25,7 @@ using namespace Rcpp;
                                    const NumericVector& enj,
                                    const NumericVector& vnj,
                                    const NumericVector& row_T,
-                                   const double W1, const double W2) {
+                                   const double ea, const double va) {
    const int N = P.nrow();
    const int T0 = P.ncol();
    NumericMatrix P2(N, T0);
@@ -46,12 +46,12 @@ using namespace Rcpp;
        const double p_enj = enj[k] - (tn - sn[k]);
        const double p_vnj = vnj[k] - sn[k] * (tn - sn[k]);
        const double e1 = 1 + p_eni;
-       const double tot = 1 + p_eni + p_enj + (W1 / W2);
-       const double vtot = 0.5 * (p_vge + (W1 / (W2 * W2))) / (tot * tot);
+       const double tot = 1 + p_eni + p_enj + ea;
+       const double vtot = 0.5 * (p_vge + va) / (tot * tot);
        const double P20 = std::log(e1) - 0.5 * p_vni / (e1 * e1) - std::log(tot) +
          vtot;
-       const double ej = (W1 / W2) + p_enj;
-       P21[k] = std::log(ej) - 0.5 * (p_vnj + (W1 / (W2 * W2))) / (ej * ej) -
+       const double ej = ea + p_enj;
+       P21[k] = std::log(ej) - 0.5 * (p_vnj + va) / (ej * ej) -
          std::log(tot) + vtot;
        P2(n, k) = P20;
        p_vge = p_vnj;

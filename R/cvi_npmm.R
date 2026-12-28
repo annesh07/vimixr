@@ -174,6 +174,10 @@
 #' the same statistics. Default is `NULL`, i.e. `"sequential"` for the sparse
 #' cluster-specific covariance and `"parallel"` otherwise (the only one
 #' implemented for the other models)
+#' @param fixed_alpha if `TRUE`, the DP concentration parameter alpha is fixed
+#' at `prior_shape_alpha/prior_rate_alpha`; `post_shape_alpha` and
+#' `post_rate_alpha` are then not used. Default is `FALSE`: alpha has a
+#' Gamma prior and is updated
 #' @param ... additional parameters, further details given below
 #'
 #' @returns `[vimixr()]` returns a `list` with the following elements:
@@ -232,6 +236,7 @@ cvi_npmm <- function(X, variational_params,
                      variance_prior_type=c("IW", "decomposed", "sparse",
                                            "off-diagonal normal"),
                      update = NULL,
+                     fixed_alpha = FALSE,
                      ...
                      ){
   N <- nrow(X)
@@ -316,7 +321,8 @@ cvi_npmm <- function(X, variational_params,
                variance_prior_type = variance_prior_type, 
                maxit = maxit, 
                varargs = varargs,
-               update = update)
+               update = update,
+               fixed_alpha = fixed_alpha)
   }
   # Parallel setup if requested and multi-init
   if (effective_n_inits > 1 && parallel &&

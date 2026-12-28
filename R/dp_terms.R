@@ -1,21 +1,44 @@
 #' Collapsed stick-breaking term of the allocation update
 #'
 #' @param P allocation probability matrix (N x T0)
-#' @param W1 posterior shape parameter of the DP concentration alpha
-#' @param W2 posterior rate parameter of the DP concentration alpha
+#' @param ea expected value of the DP concentration alpha
+#' @param va variance of alpha (0 when alpha is fixed)
 #'
 #' @return a N x T0 matrix of log-weights for the allocation update
 #'
 #' @keywords internal
 #' @noRd
-stick_breaking_term <- function(P, W1, W2){
+stick_breaking_term <- function(P, ea, va){
   full_eni <- Rfast::colsums(P)
   full_vni <- Rfast::colsums(P * (1 - P))
   full_enj <- cum_clustprop(P)
   full_vnj <- cum_clustprop_var(P)
   row_T <- Rfast::rowsums(P)
   return(stick_breaking_rows(P, full_eni, full_vni, full_enj, full_vnj, row_T,
-                             W1, W2))
+                             ea, va))
+}
+
+
+#' Moments of the DP concentration alpha used by the updates and the ELBO
+#'
+#' With `params$fixed_alpha = TRUE`, alpha is fixed at
+#' `prior_shape_alpha/prior_rate_alpha`: its variance is 0 and its log is
+#' known. Otherwise alpha follows its variational Gamma posterior.
+#'
+#' @param params a list of required arguments
+#'
+#' @return a list with `mean`, `var` and `log` (expected log) of alpha
+#'
+#' @keywords internal
+#' @noRd
+alpha_moments <- function(params){
+  if (isTRUE(params$fixed_alpha)) {
+    alpha <- params$prior_shape_alpha/params$prior_rate_alpha
+    return(list("mean" = alpha, "var" = 0, "log" = log(alpha)))
+  }
+  W1 <- params$post_shape_alpha
+  W2 <- params$post_rate_alpha
+  return(list("mean" = W1/W2, "var" = W1/W2^2, "log" = digamma(W1) - log(W2)))
 }
 
 
@@ -78,6 +101,9 @@ elbo_dp_terms <- function(params){
   Plog <- params[["log_prob_matrix"]] #log of posterior probability allocation matrix
   P <- params[["P"]]
   RP <- Rfast::colsums(P)
+  am <- alpha_moments(params)
+  ea <- am$mean #expected value of alpha
+  va <- am$var #variance of alpha
   
   #expectation of alpha prior
   e_alpha <- s1*log(s2) - lgamma(s1) + (s1 - 1)*(digamma(W1) - log(W2)) -
@@ -89,14 +115,20 @@ elbo_dp_terms <- function(params){
   ccp <- cum_clustprop(P) #cumulative cluster proportions
   v_ccp <- cum_clustprop_var(P) #variance of the cumulative cluster proportions
   e_indiv_alloc <- lgamma(1 + cp) + 0.5 * trigamma(1 + cp) * v_cp +
-    lgamma(W1 / W2 + ccp) + 0.5 * trigamma(W1 / W2 + ccp) * ((W1 / W2^2) + v_ccp) -
-    lgamma(1 + W1 / W2 + cp + ccp) -
-    0.5*trigamma(1 + W1 / W2 + cp + ccp) * (W1 / W2^2 + c(0, v_ccp[-T0]))
-  e_alloc <- T0 * (digamma(W1) - log(W2)) + sum(e_indiv_alloc)
+    lgamma(ea + ccp) + 0.5 * trigamma(ea + ccp) * (va + v_ccp) -
+    lgamma(1 + ea + cp + ccp) -
+    0.5*trigamma(1 + ea + cp + ccp) * (va + c(0, v_ccp[-T0]))
+  e_alloc <- T0 * am$log + sum(e_indiv_alloc)
   
   #Variational expectation of alpha & latent allocations
   e_alpha_post <- W1 * log(W2) - lgamma(W1) + (W1 - 1)*(-log(W2) + digamma(W1)) - W1
   e_alloc_post <- sum(exp(Plog) * Plog)
+  
+  #a fixed alpha has no prior or variational distribution
+  if (isTRUE(params$fixed_alpha)) {
+    e_alpha <- 0
+    e_alpha_post <- 0
+  }
   
   return(list("e_alpha" = e_alpha, "e_alloc" = e_alloc,
               "e_alpha_post" = e_alpha_post, "e_alloc_post" = e_alloc_post))
